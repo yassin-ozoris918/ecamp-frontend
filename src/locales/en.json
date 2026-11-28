@@ -942,7 +942,8 @@
     "watchHere": "Watch here instead",
     "protectionTitle": "Video stopped",
     "protectionDesc": "The video's protection layer was changed, so playback stopped. Reload the page to keep watching.",
-    "reload": "Reload page"
+    "reload": "Reload page",
+    "unpublished": "This lecture isn't available right now. Check back later."
   },
   "deviceBlock": {
     "title": "This account is linked to another device",

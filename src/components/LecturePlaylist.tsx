@@ -136,7 +136,12 @@ export function LecturePlaylist({ lectureId }: { lectureId: string }) {
         setTimeLeftMs(null);
       }
     } catch (err: unknown) {
-      if (!silent) setError((err as any)?.response?.data?.message || 'Failed to load lecture playlist.');
+      const res = (err as any)?.response?.data;
+      // The lecture was hidden (unpublished): leave the player even during the silent 15s re-check.
+      if (res?.code === 'LECTURE_UNPUBLISHED') {
+        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+        setError(t('player.unpublished'));
+      } else if (!silent) setError(res?.message || 'Failed to load lecture playlist.');
     }
 
     if (!silent) setLoading(false);
@@ -261,8 +266,8 @@ export function LecturePlaylist({ lectureId }: { lectureId: string }) {
         </div>
         <p className="text-xl font-display font-bold text-theme-text">{error}</p>
         <Link to="/dashboard" className="btn-secondary mt-6">
-          <ArrowLeft className="w-4 h-4" />
-          Back to Dashboard
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+          {t('courseView.backToDashboard')}
         </Link>
       </div>
     );

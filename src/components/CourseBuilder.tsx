@@ -23,6 +23,8 @@ import {
   Lock,
   Unlock as LockOpen,
   FolderInput,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/authContext';
@@ -387,6 +389,47 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
 
   useEffect(() => { load(); }, [load]);
 
+  // --- Publish / hide lectures (e.g. hide everything at the end of the term, release again one by one)
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [publishAllOpen, setPublishAllOpen] = useState(false);
+  const lectureCounts = useMemo(() => {
+    const all = [...unassignedLectures, ...chapters.flatMap((c) => c.lectures || [])];
+    const hidden = all.filter((l) => l.isPublished === false).length;
+    return { total: all.length, hidden, published: all.length - hidden };
+  }, [chapters, unassignedLectures]);
+
+  const hideAllLectures = async () => {
+    const ok = await confirm(
+      'Hide all lectures from students',
+      `All ${lectureCounts.published} published lectures of this course will be hidden from students. Nothing is deleted: access, progress and codes are kept. You can then publish them again one by one, and students are notified each time.`,
+    );
+    if (!ok) return;
+    setBulkBusy(true);
+    try {
+      const res = await api.post('/lectures/publish-many', { courseId, published: false });
+      toast.success(`${res.data?.changed ?? 0} lectures hidden from students.`);
+      await load();
+    } catch (err: unknown) {
+      toast.error((err as any)?.response?.data?.message || 'Could not hide the lectures.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const publishAllLectures = async (notify: boolean) => {
+    setBulkBusy(true);
+    try {
+      const res = await api.post('/lectures/publish-many', { courseId, published: true, notify });
+      publishedToast(res.data, notify, true);
+      setPublishAllOpen(false);
+      await load();
+    } catch (err: unknown) {
+      toast.error((err as any)?.response?.data?.message || 'Could not publish the lectures.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const toggleChapter = (id: string) => {
     setExpandedChapters((prev) => {
       const next = new Set(prev);
@@ -568,14 +611,41 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
           </div>
 
           {/* Chapters & Lectures */}
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-display font-bold text-theme-text">Course Curriculum</h2>
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-display font-bold text-theme-text">Course Curriculum</h2>
+              {lectureCounts.hidden > 0 && (
+                <p className="text-xs text-theme-muted mt-1 flex items-center gap-1.5">
+                  <EyeOff className="w-3.5 h-3.5 text-rose-500" />
+                  {lectureCounts.hidden} of {lectureCounts.total} lectures hidden from students
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {lectureCounts.published > 0 && (
+                <button type="button" onClick={hideAllLectures} disabled={bulkBusy} className="btn-ghost border border-theme-border">
+                  <EyeOff className="w-4 h-4" /> Hide all lectures
+                </button>
+              )}
+              {lectureCounts.hidden > 0 && (
+                <button type="button" onClick={() => setPublishAllOpen(true)} disabled={bulkBusy} className="btn-secondary">
+                  <Eye className="w-4 h-4" /> Publish all lectures
+                </button>
+              )}
               <button onClick={() => setCreateChapOpen(true)} className="btn-primary">
                 <Plus className="w-4 h-4" /> Add Chapter
               </button>
             </div>
           </div>
+          <PublishDialog
+            open={publishAllOpen}
+            title="Publish all lectures"
+            description={`All ${lectureCounts.hidden} hidden lectures will be visible to students again. To release them gradually, publish them one by one from each lecture's eye button instead.`}
+            confirmText="Publish all"
+            busy={bulkBusy}
+            onClose={() => setPublishAllOpen(false)}
+            onConfirm={publishAllLectures}
+          />
 
           {(chapters.length === 0 && unassignedLectures.length === 0) ? (
             <EmptyState
@@ -984,11 +1054,102 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
   );
 }
 
+/** Toast after publishing: say whether students are being told about it. */
+function publishedToast(res: { notified?: number | boolean } | undefined, notify: boolean, many = false) {
+  const notified = typeof res?.notified === 'number' ? res.notified > 0 : !!res?.notified;
+  if (!notify) toast.success(many ? 'Lectures published without notifying students.' : 'Lecture published without notifying students.');
+  else if (notified) toast.success(many ? 'Lectures published. Students will be notified in about 2 minutes.' : 'Lecture published. Students will be notified in about 2 minutes.');
+  else toast.success(many ? 'Lectures published. No notification: they have no videos or files yet.' : 'Lecture published. No notification: it has no videos or files yet.');
+}
+
+/** Publish dialog with the "notify students" choice (on by default). */
+function PublishDialog({
+  open,
+  title,
+  description,
+  confirmText,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmText: string;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: (notify: boolean) => void;
+}) {
+  const [notify, setNotify] = useState(true);
+  useEffect(() => {
+    if (open) setNotify(true);
+  }, [open]);
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      description={description}
+      size="sm"
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="btn-ghost">
+            Cancel
+          </button>
+          <button type="button" onClick={() => onConfirm(notify)} disabled={busy} className="btn-primary">
+            <Eye className="w-4 h-4" /> {confirmText}
+          </button>
+        </>
+      }
+    >
+      <label className="flex items-start gap-3 rounded-xl border border-theme-border p-3 cursor-pointer hover:bg-theme-card transition-colors">
+        <input type="checkbox" className="mt-1 accent-accent-500" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+        <span className="text-sm">
+          <span className="font-semibold text-theme-text">Notify students</span>
+          <span className="block text-xs text-theme-muted mt-0.5">
+            Students who can open it get a "new lecture" notification, as if it had just been released.
+          </span>
+        </span>
+      </label>
+    </Modal>
+  );
+}
+
 function LectureActions({ lecture, onUpdated }: { lecture: BuilderLecture; onUpdated: () => void }) {
   const { confirm, state: confirmState, handleConfirm, handleCancel } = useConfirm();
   const [moveOpen, setMoveOpen] = useState(false);
   const [lockBusy, setLockBusy] = useState(false);
   const locked = !!lecture.requiresOwnCode;
+  const published = lecture.isPublished !== false;
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishBusy, setPublishBusy] = useState(false);
+
+  const changePublished = async (next: boolean, notify = true) => {
+    setPublishBusy(true);
+    try {
+      const res = await api.patch(`/lectures/${lecture.id}/publish`, { published: next, notify });
+      if (next) publishedToast(res.data, notify);
+      else toast.success('Lecture hidden from students.');
+      setPublishOpen(false);
+      onUpdated();
+    } catch (err: unknown) {
+      toast.error((err as any)?.response?.data?.message || 'Could not change the lecture.');
+    } finally {
+      setPublishBusy(false);
+    }
+  };
+
+  const togglePublished = async () => {
+    if (!published) {
+      setPublishOpen(true);
+      return;
+    }
+    const ok = await confirm(
+      'Hide lecture from students',
+      'Students will no longer see this lecture, its videos, quizzes or files. Nothing is deleted: their access, progress and codes are kept, and you can publish it again at any time.',
+    );
+    if (ok) await changePublished(false);
+  };
 
   const toggleLock = async () => {
     const ok = await confirm(
@@ -1013,6 +1174,18 @@ function LectureActions({ lecture, onUpdated }: { lecture: BuilderLecture; onUpd
   return (
     <>
       <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={togglePublished}
+          disabled={publishBusy}
+          className={`p-2 rounded-lg transition-colors disabled:opacity-50 ${
+            published ? 'text-theme-muted hover:text-accent-600 dark:hover:text-accent-300 hover:bg-accent-500/10' : 'text-rose-600 dark:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20'
+          }`}
+          aria-label={published ? 'Hide lecture from students' : 'Publish lecture'}
+          title={published ? 'Published: students can see it. Click to hide it.' : 'Hidden from students. Click to publish it.'}
+        >
+          {published ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+        </button>
         <button
           type="button"
           onClick={toggleLock}
@@ -1061,6 +1234,16 @@ function LectureActions({ lecture, onUpdated }: { lecture: BuilderLecture; onUpd
           lecture={lecture.courseId ? { id: lecture.id, title: lecture.title, courseId: lecture.courseId, chapterId: lecture.chapterId } : null}
           onClose={() => setMoveOpen(false)}
           onDone={onUpdated}
+        />
+
+        <PublishDialog
+          open={publishOpen}
+          title="Publish lecture"
+          description={`"${lecture.title}" will be visible to students again, with their access and progress as before.`}
+          confirmText="Publish"
+          busy={publishBusy}
+          onClose={() => setPublishOpen(false)}
+          onConfirm={(notify) => changePublished(true, notify)}
         />
 
         <ConfirmDialog
@@ -1866,6 +2049,11 @@ export function LectureList({ lectures, items, expandedLecs, toggleLec, load, se
                 />
                 <p className="text-xs text-theme-muted flex items-center gap-2">
                   <span>{lecItems.length} items</span>
+                  {lec.isPublished === false && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-300">
+                      <EyeOff className="w-3 h-3" /> Hidden from students
+                    </span>
+                  )}
                   {lec.requiresOwnCode && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300">
                       <Lock className="w-3 h-3" /> Needs its own code
