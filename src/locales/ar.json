@@ -329,7 +329,13 @@
     "courseOverview": "نظرة عامة على الدورة",
     "upNext": "التالي",
     "completed": "مكتمل",
-    "backToCourse": "العودة إلى المقرر"
+    "backToCourse": "العودة إلى المقرر",
+    "videoLoadFailed": "الفيديو مش راضي يفتح.",
+    "itemType": {
+      "SESSION": "فيديو",
+      "QUIZ": "كويز",
+      "EXAM": "امتحان"
+    }
   },
   "quiz": {
     "title": "الاختبار",
@@ -855,7 +861,8 @@
     "m": "{{m}} د",
     "durMin": "{{m}} دقيقة",
     "durHourMin": "{{h}} س {{m}} د",
-    "accessEndsIn": "ينتهي الوصول خلال"
+    "accessEndsIn": "ينتهي الوصول خلال",
+    "dayShort": "ي"
   },
   "roles": {
     "STUDENT": "طالب",
@@ -1332,5 +1339,19 @@
         "body": "جرّب تاني بعد شوية. لو فضلت تحصل، كلّم الدعم."
       }
     }
+  },
+  "leaderboard": {
+    "title": "قائمة المتصدرين",
+    "subtitle": "أعلى الطلبة في النقط.",
+    "empty": "لسه مفيش حد هنا. خليك إنت الأول!",
+    "rank": "المركز {{rank}}",
+    "you": "(إنت)",
+    "xp": "نقطة",
+    "streak_zero": "مفيش أيام متتالية لسه",
+    "streak_one": "يوم متتالي",
+    "streak_two": "يومين متتاليين",
+    "streak_few": "{{count}} أيام متتالية",
+    "streak_many": "{{count}} يوم متتالي",
+    "streak_other": "{{count}} يوم متتالي"
   }
 }

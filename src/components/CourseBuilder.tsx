@@ -617,7 +617,7 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
               {lectureCounts.hidden > 0 && (
                 <p className="text-xs text-theme-muted mt-1 flex items-center gap-1.5">
                   <EyeOff className="w-3.5 h-3.5 text-rose-500" />
-                  {lectureCounts.hidden} of {lectureCounts.total} lectures hidden from students
+                  <span dir="ltr">{lectureCounts.hidden} of {lectureCounts.total} lectures hidden from students</span>
                 </p>
               )}
             </div>

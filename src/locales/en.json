@@ -287,7 +287,13 @@
     "courseOverview": "Course Overview",
     "upNext": "Up Next",
     "completed": "Completed",
-    "backToCourse": "Back to course"
+    "backToCourse": "Back to course",
+    "videoLoadFailed": "Could not load the video.",
+    "itemType": {
+      "SESSION": "Video",
+      "QUIZ": "Quiz",
+      "EXAM": "Exam"
+    }
   },
   "quiz": {
     "title": "Quiz",
@@ -792,7 +798,8 @@
     "m": "{{m}}m",
     "durMin": "{{m}} min",
     "durHourMin": "{{h}} h {{m}} min",
-    "accessEndsIn": "Access ends in"
+    "accessEndsIn": "Access ends in",
+    "dayShort": "d"
   },
   "roles": {
     "STUDENT": "Student",
@@ -1221,5 +1228,16 @@
         "body": "Try again in a moment. If it keeps happening, contact support."
       }
     }
+  },
+  "leaderboard": {
+    "title": "Leaderboard",
+    "subtitle": "Top learners ranked by total points.",
+    "empty": "No one here yet. Be the first!",
+    "rank": "Rank #{{rank}}",
+    "you": "(You)",
+    "xp": "XP",
+    "streak_zero": "No streak yet",
+    "streak_one": "{{count}}-day streak",
+    "streak_other": "{{count}}-day streak"
   }
 }

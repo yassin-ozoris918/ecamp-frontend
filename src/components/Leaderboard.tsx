@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Trophy, Flame, Star, Crown, Medal } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/authContext';
@@ -7,6 +8,7 @@ import { Skeleton } from './ui';
 
 export function Leaderboard() {
   const { profile } = useAuth();
+  const { t } = useTranslation();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -16,8 +18,11 @@ export function Leaderboard() {
         const { data } = await api.get('/gamification/leaderboard');
         // The backend returns rank natively or just an array ordered by xp.
         // Let's add rank based on index.
+        // The API sends camelCase (fullName, streakDays); the screen uses full_name / streak_days.
         const mapped = (Array.isArray(data) ? data : []).map((d: any, i: number) => ({
           ...d,
+          full_name: d.full_name ?? d.fullName ?? '',
+          streak_days: d.streak_days ?? d.streakDays ?? 0,
           rank: i + 1,
         }));
         setEntries(mapped);
@@ -37,9 +42,9 @@ export function Leaderboard() {
       <div>
         <h1 className="text-3xl font-display font-bold text-theme-text flex items-center gap-3">
           <Trophy className="w-7 h-7 text-gold-400" />
-          Leaderboard
+          {t('leaderboard.title')}
         </h1>
-        <p className="text-sm text-theme-muted mt-1">Top learners ranked by total XP earned.</p>
+        <p className="text-sm text-theme-muted mt-1">{t('leaderboard.subtitle')}</p>
       </div>
 
       {/* Podium */}
@@ -49,7 +54,7 @@ export function Leaderboard() {
         </div>
       ) : podium.length === 0 ? (
         <div className="glass rounded-2xl p-10 text-center text-theme-muted">
-          No entries yet. Be the first!
+          {t('leaderboard.empty')}
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-3 sm:gap-4">
@@ -99,8 +104,8 @@ export function Leaderboard() {
                 <p className="font-semibold text-theme-text text-xs sm:text-sm truncate max-w-full">
                   {entry.full_name}
                 </p>
-                <p className="text-gold-700 dark:text-gold-300 font-bold text-lg sm:text-xl">{entry.xp.toLocaleString()} XP</p>
-                <p className="text-[10px] uppercase tracking-wider text-theme-muted">Rank #{entry.rank}</p>
+                <p className="text-gold-700 dark:text-gold-300 font-bold text-lg sm:text-xl">{entry.xp.toLocaleString()} {t('leaderboard.xp')}</p>
+                <p className="text-[10px] uppercase tracking-wider text-theme-muted">{t('leaderboard.rank', { rank: entry.rank })}</p>
               </div>
             );
           })}
@@ -133,12 +138,12 @@ export function Leaderboard() {
                 )}
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-theme-text truncate">
-                    {entry.full_name} {isMe && <span className="text-accent-700 dark:text-accent-300 text-xs">(You)</span>}
+                    {entry.full_name} {isMe && <span className="text-accent-700 dark:text-accent-300 text-xs">{t('leaderboard.you')}</span>}
                   </p>
                   <div className="flex items-center gap-3 text-xs text-theme-muted mt-0.5">
                     <span className="flex items-center gap-1">
                       <Flame className="w-3 h-3 text-orange-400" />
-                      {entry.streak_days}d streak
+                      {t('leaderboard.streak', { count: entry.streak_days })}
                     </span>
                   </div>
                 </div>
@@ -147,7 +152,7 @@ export function Leaderboard() {
                     <Star className="w-3.5 h-3.5 fill-current" />
                     {entry.xp.toLocaleString()}
                   </p>
-                  <p className="text-[10px] uppercase tracking-wider text-theme-muted">XP</p>
+                  <p className="text-[10px] uppercase tracking-wider text-theme-muted">{t('leaderboard.xp')}</p>
                 </div>
               </div>
             );

@@ -361,13 +361,13 @@ export function LecturePlaylist({ lectureId }: { lectureId: string }) {
                     <EyeOff className="w-10 h-10" />
                   </div>
                   <h2 className="text-2xl font-display font-bold text-theme-text mb-2">
-                    View Limit Reached
+                    {t('viewLimit.exhaustedTitle')}
                   </h2>
                   <p className="text-theme-muted mb-2 max-w-md mx-auto">
-                    You have used all {activeItem.maxViews} allowed {activeItem.maxViews === 1 ? 'view' : 'views'} for <strong>{activeItem.title}</strong>.
+                    {t('viewLimit.exhaustedDesc', { count: activeItem.maxViews ?? 0 })} <strong>{activeItem.title}</strong>
                   </p>
                   <p className="text-xs text-theme-muted max-w-md mx-auto">
-                    This limit applies per video session. Other sessions in this lecture may still be available.
+                    {t('viewLimit.exhaustedHint')}
                   </p>
                 </div>
               ) : (
@@ -484,7 +484,7 @@ export function LecturePlaylist({ lectureId }: { lectureId: string }) {
                     <div className="flex items-center gap-2">
                       <ItemIcon type={entry.type} className="w-3.5 h-3.5 text-theme-muted" />
                       <span className="text-[10px] uppercase tracking-wider text-theme-muted">
-                        {entry.type}
+                        {t(`playlist.itemType.${entry.type}`, entry.type)}
                       </span>
                     </div>
                     <p className={`text-sm font-medium mt-0.5 truncate ${
@@ -497,7 +497,7 @@ export function LecturePlaylist({ lectureId }: { lectureId: string }) {
                         entry.isViewExhausted ? 'text-error-400' : 'text-theme-muted'
                       }`}>
                         <Eye className="w-3 h-3" />
-                        {entry.usedViews ?? 0}/{entry.maxViews} views
+                        {t('viewLimit.views', { used: entry.usedViews ?? 0, max: entry.maxViews })}
                       </p>
                     )}
                     {!!entry.duration && (
@@ -549,8 +549,11 @@ function CountdownPill({ ms, warningHours, warningMinutes }: { ms: number, warni
     }`} title={t('time.accessEndsIn')}>
       <Clock className="w-4 h-4" />
       {!expired && <span className="text-xs">{t('time.accessEndsIn')}</span>}
+      {!expired && days > 0 && (
+        <span className="font-mono text-sm font-semibold">{days} {t('time.dayShort')}</span>
+      )}
       <span className="font-mono text-sm font-semibold" dir="ltr">
-        {expired ? t('playlist.expired') : `${days}d ${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`}
+        {expired ? t('playlist.expired') : `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`}
       </span>
     </div>
   );
@@ -1110,7 +1113,7 @@ function VideoPlayer({
         ) : (
           <div className="text-center">
             <AlertCircle className="w-8 h-8 mx-auto text-error-400 mb-2" />
-            <p className="text-theme-muted font-medium">Failed to load video</p>
+            <p className="text-theme-muted font-medium">{t('playlist.videoLoadFailed')}</p>
           </div>
         )}
 
@@ -1165,6 +1168,7 @@ function VideoPlayer({
 
 
 function LectureAttachments({ lectureId }: { lectureId: string }) {
+  const { t } = useTranslation();
   const { data: attachments = [] } = useQuery({
     queryKey: ['attachments', lectureId],
     queryFn: () => api.get(`/attachments/lecture/${lectureId}`).then(r => r.data),
@@ -1194,7 +1198,7 @@ function LectureAttachments({ lectureId }: { lectureId: string }) {
     <div className="mt-6 rounded-2xl border border-theme-border bg-theme-card p-4 text-theme-text">
       <h3 className="text-md font-bold flex items-center gap-2 border-b border-theme-border pb-2 mb-3">
         <Paperclip className="h-4 w-4 text-cyan-400" />
-        <span>Lecture Attachments</span>
+        <span>{t('playlist.attachments')}</span>
       </h3>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
         {attachments.map((file: any) => (
@@ -1210,14 +1214,14 @@ function LectureAttachments({ lectureId }: { lectureId: string }) {
                 <span className="font-semibold text-theme-muted group-hover:text-cyan-400 transition truncate">{file.title}</span>
               </div>
               <span className="text-[10px] bg-theme-card px-2 py-1 rounded border border-theme-border uppercase tracking-wider text-cyan-400 font-bold shrink-0 flex items-center gap-1">
-                <ExternalLink className="w-3 h-3" /> Open
+                <ExternalLink className="w-3 h-3" /> {t('files.open')}
               </span>
             </button>
             {file.canDownload !== false && (
               <button 
                 onClick={(e) => handleOpen(file.id, file.title, true, e)}
                 className="flex items-center justify-center rounded-xl bg-theme-secondary px-4 py-3 text-xs border border-theme-border hover:border-cyan-500/40 hover:text-cyan-400 transition group text-theme-muted"
-                title="Download File"
+                title={t('playlist.download')}
               >
                 <Download className="w-4 h-4" />
               </button>
