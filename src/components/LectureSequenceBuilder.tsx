@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import { ArrowUp, ArrowDown, FileQuestion, PlayCircle, Paperclip, Trash2, Edit3, Settings } from 'lucide-react';
+import { ArrowUp, ArrowDown, FileQuestion, PlayCircle, Paperclip, Trash2, Edit3, Settings, FolderInput } from 'lucide-react';
+import { SessionMoveModal } from './SessionMoveModal';
 import { Badge, Spinner } from './ui';
 import { useConfirm, ConfirmDialog } from '../hooks/useConfirm';
 import { InlineRename } from './common/InlineRename';
@@ -65,6 +66,7 @@ export function LectureSequenceBuilder({
     // Sort by sortOrder (the canonical field saved by reorder API)
     [...list].sort((a, b) => (a.sortOrder ?? a.orderIndex ?? 0) - (b.sortOrder ?? b.orderIndex ?? 0));
   const [items, setItems] = useState(() => sortItems(initialItems));
+  const [moving, setMoving] = useState<{ id: string; title: string } | null>(null);
 
   // Keep in sync when the parent reloads (after a rename, reorder, add or delete).
   useEffect(() => {
@@ -184,6 +186,17 @@ export function LectureSequenceBuilder({
                 <Edit3 className="w-3.5 h-3.5" />
               </button>
             )}
+            {item.type === 'SESSION' && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setMoving({ id: item.id, title: item.title }); }}
+                className="p-1.5 rounded-lg text-theme-muted hover:text-accent-600 dark:hover:text-accent-300 hover:bg-accent-500/10 transition-colors"
+                title="Move to another lecture"
+                aria-label="Move session to another lecture"
+              >
+                <FolderInput className="w-3.5 h-3.5" />
+              </button>
+            )}
             <DeleteItemButton itemId={item.id} type={item.type} onDeleted={onReordered} />
             <Badge variant="default" className="text-[10px] bg-black/40">
               idx: {index}
@@ -191,6 +204,7 @@ export function LectureSequenceBuilder({
           </div>
         </div>
       ))}
+      <SessionMoveModal open={!!moving} session={moving} fromLectureId={lectureId} onClose={() => setMoving(null)} onDone={onReordered} />
     </div>
   );
 }

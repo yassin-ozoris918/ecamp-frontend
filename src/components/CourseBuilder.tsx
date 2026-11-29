@@ -389,6 +389,25 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
 
   useEffect(() => { load(); }, [load]);
 
+  // --- Reorder chapters (up / down arrows on each chapter)
+  const [chapterBusy, setChapterBusy] = useState(false);
+  const moveChapter = async (index: number, dir: 'up' | 'down') => {
+    const to = dir === 'up' ? index - 1 : index + 1;
+    if (to < 0 || to >= chapters.length) return;
+    const next = [...chapters];
+    [next[index], next[to]] = [next[to], next[index]];
+    setChapters(next.map((c, i) => ({ ...c, orderIndex: i })));
+    setChapterBusy(true);
+    try {
+      await api.post('/reorder', { entityType: 'chapter', parentId: courseId, items: next.map((c, i) => ({ id: c.id, orderIndex: i })) });
+    } catch (err: unknown) {
+      toast.error((err as any)?.response?.data?.message || 'Could not reorder the chapters.');
+    } finally {
+      setChapterBusy(false);
+      load();
+    }
+  };
+
   // --- Publish / hide lectures (e.g. hide everything at the end of the term, release again one by one)
   const [bulkBusy, setBulkBusy] = useState(false);
   const [publishAllOpen, setPublishAllOpen] = useState(false);
@@ -661,7 +680,7 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
           ) : (
             <div className="space-y-4">
               {/* Render Chapters */}
-              {chapters.map((chapter: BuilderChapter) => {
+              {chapters.map((chapter: BuilderChapter, chIdx: number) => {
                 const expandedChap = expandedChapters.has(chapter.id);
                 return (
                   <div key={chapter.id} className="border border-white/[0.04] bg-white/[0.01] rounded-2xl overflow-hidden">
@@ -679,6 +698,28 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
                       }}
                       className="w-full p-4 flex items-center gap-3 hover:bg-theme-card transition-colors cursor-pointer"
                     >
+                      <div className="flex flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); moveChapter(chIdx, 'up'); }}
+                          disabled={chIdx === 0 || chapterBusy}
+                          className="text-theme-muted hover:text-accent-700 dark:hover:text-accent-300 disabled:opacity-30 disabled:hover:text-theme-muted transition-colors"
+                          aria-label="Move chapter up"
+                          title="Move chapter up"
+                        >
+                          <ArrowUp className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); moveChapter(chIdx, 'down'); }}
+                          disabled={chIdx === chapters.length - 1 || chapterBusy}
+                          className="text-theme-muted hover:text-accent-700 dark:hover:text-accent-300 disabled:opacity-30 disabled:hover:text-theme-muted transition-colors"
+                          aria-label="Move chapter down"
+                          title="Move chapter down"
+                        >
+                          <ArrowDown className="w-4 h-4" />
+                        </button>
+                      </div>
                       {expandedChap ? <ChevronDown className="w-4 h-4 text-theme-muted" /> : <ChevronRight className="w-4 h-4 text-theme-muted" />}
                       <div className="flex-1 text-start min-w-0">
                         <InlineRename

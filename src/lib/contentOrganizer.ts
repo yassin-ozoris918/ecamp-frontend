@@ -7,7 +7,7 @@ export interface TreeCourse {
   type: 'NORMAL' | 'MATERIALS_ONLY';
   status: string;
   chapters: { id: string; title: string }[];
-  lectures: { id: string; title: string; chapterId: string | null; requiresOwnCode: boolean }[];
+  lectures: { id: string; title: string; chapterId: string | null; requiresOwnCode: boolean; isPublished?: boolean }[];
 }
 
 /** All courses with their chapters and lectures, for the "move / copy to…" pickers (admin only). */
