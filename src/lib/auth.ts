@@ -156,7 +156,8 @@ export function useAuth() {
       } catch (err: any) {
         const errorData = err.response?.data;
         const rawMessage = Array.isArray(errorData?.message) ? errorData.message[0] : errorData?.message;
-        const msgs = Array.isArray(errorData?.message) ? errorData.message : [errorData?.message || 'auth.errors.default'];
+        // Server faults have no message meant for students.
+        const msgs = (err.response?.status ?? 0) >= 500 ? ['auth.errors.default'] : Array.isArray(errorData?.message) ? errorData.message : [errorData?.message || 'auth.errors.default'];
         const translatedMsg = msgs.map((m: string) => i18n.t(m)).join(' - ');
         const code = errorData?.code || (rawMessage === 'auth.errors.unrecognizedDevice' ? 'UNRECOGNIZED_DEVICE' : undefined);
         return {
