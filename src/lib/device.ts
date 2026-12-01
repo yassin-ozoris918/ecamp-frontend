@@ -462,6 +462,14 @@ export function getBrowserKey(): Promise<StoredKey> {
   if (!keyPromise) {
     keyPromise = (async () => {
       if (!window.crypto?.subtle || typeof indexedDB === 'undefined') throw new Error('unsupported');
+      // Ask the browser not to delete this site's storage when the phone/tablet runs low on space:
+      // losing the key makes the student's own browser look new. Chrome, Edge and Safari decide silently;
+      // Firefox would show a permission popup, so it's skipped there.
+      try {
+        if (!/Firefox\//.test(navigator.userAgent)) navigator.storage?.persist?.().catch(() => undefined);
+      } catch {
+        /* not supported */
+      }
       const existing = await idb<StoredKey | undefined>('readonly', (st) => st.get(KEY_ID)).catch(() => undefined);
       if (existing?.privateKey && existing.publicJwk) return existing;
       const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
