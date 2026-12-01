@@ -68,7 +68,13 @@ function getPlatformInfo(): string {
  * Returns the raw UNMASKED_RENDERER_WEBGL string, or '' if unavailable.
  * The raw string is passed to normalizeGpuRenderer() before use.
  */
+let gpuCache: string | null = null;
 function getRawGpuRenderer(): string {
+  if (gpuCache === null) gpuCache = readGpuRenderer();
+  return gpuCache;
+}
+
+function readGpuRenderer(): string {
   try {
     const canvas = document.createElement('canvas');
     const gl = (
@@ -461,7 +467,13 @@ export function getBrowserKey(): Promise<StoredKey> {
       const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
       const publicJwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
       const stored: StoredKey = { privateKey: pair.privateKey, publicJwk: { kty: publicJwk.kty, crv: publicJwk.crv, x: publicJwk.x, y: publicJwk.y } };
-      await idb('readwrite', (st) => st.put(stored, KEY_ID));
+      // `add`, not `put`: if another tab saved its key first, use that one, so this browser keeps a
+      // single key (two keys made it look like two browsers and used up the 3-browser allowance).
+      const saved = await idb('readwrite', (st) => st.add(stored, KEY_ID)).then(() => true).catch(() => false);
+      if (!saved) {
+        const winner = await idb<StoredKey | undefined>('readonly', (st) => st.get(KEY_ID)).catch(() => undefined);
+        if (winner?.privateKey && winner.publicJwk) return winner;
+      }
       return stored;
     })().catch((e) => {
       keyPromise = null;
@@ -478,10 +490,35 @@ function b64url(bytes: ArrayBuffer | Uint8Array): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+// ── Computer clock ──
+// The signature includes the time, and the server accepts it only within 5 minutes of its own clock.
+// When the computer's date/time is wrong, the server answers DEVICE_CLOCK with its time; we remember
+// the difference and sign again, so a wrong clock never locks a student out of their own browser.
+const CLOCK_KEY = 'ecamp_clock_offset';
+let clockOffset = (() => {
+  try {
+    return Number(localStorage.getItem(CLOCK_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+})();
+
+/** Learns the server time from a DEVICE_CLOCK answer. Returns true when the clock was off. */
+export function learnServerClock(serverTime: unknown): boolean {
+  if (typeof serverTime !== 'number' || !Number.isFinite(serverTime)) return false;
+  clockOffset = serverTime - Date.now();
+  try {
+    localStorage.setItem(CLOCK_KEY, String(clockOffset));
+  } catch {
+    /* storage blocked: kept for this page only */
+  }
+  return true;
+}
+
 /** Signs "purpose|ts|nonce" with this browser's private key. */
 export async function signDeviceProof(purpose: 'login' | 'register' | 'refresh'): Promise<{ jwk: JsonWebKey; proof: DeviceProof }> {
   const key = await getBrowserKey();
-  const ts = Date.now();
+  const ts = Date.now() + clockOffset;
   const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)));
   const data = new TextEncoder().encode(`${purpose}|${ts}|${nonce}`);
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.privateKey, data);
@@ -511,4 +548,17 @@ export async function buildDevicePayload(purpose: 'login' | 'register' | 'refres
     /* ignore */
   }
   return { signals, key, keyError, legacyId, legacyFresh };
+}
+
+/**
+ * Prepares the slow parts (browser key from storage, graphics chip) while the student is typing, so
+ * pressing "Sign in" doesn't wait for them.
+ */
+export function warmUpDevice(): void {
+  try {
+    getRawGpuRenderer();
+  } catch {
+    /* ignore */
+  }
+  getBrowserKey().catch(() => undefined);
 }

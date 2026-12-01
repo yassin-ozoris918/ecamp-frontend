@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle, Eye, EyeOff, Video } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/authContext';
-import { generateDeviceFingerprint, isInAppBrowser } from '../lib/device';
+import { generateDeviceFingerprint, isInAppBrowser, warmUpDevice } from '../lib/device';
 import { ThemeToggle } from './common/ThemeToggle';
 import { LanguageToggle } from './common/LanguageToggle';
 import { useTranslation } from 'react-i18next';
@@ -39,6 +39,10 @@ export function AuthScreen() {
     sessionStorage.removeItem('device_signout');
     return code;
   });
+  // Get the device check ready while the student types, so "Sign in" answers faster.
+  useEffect(() => {
+    warmUpDevice();
+  }, []);
   const [showPassword, setShowPassword] = useState(false);
   const [registrationPending, setRegistrationPending] = useState(false);
   const [maintenanceInterrupted, setMaintenanceInterrupted] = useState(() =>
@@ -392,7 +396,7 @@ export function AuthScreen() {
 
             {deviceSignout && !isUnrecognizedDevice && (
               <div className="mb-4 rounded-xl border border-accent-500/30 bg-accent-500/10 p-3 text-sm text-accent-700 dark:text-accent-200">
-                {t('deviceBlock.signedOut')}
+                {deviceSignout === 'BROWSER_SIGNED_OUT' ? t('deviceBlock.browserSignedOut') : t('deviceBlock.signedOut')}
               </div>
             )}
             <h2 className="text-2xl font-display font-bold text-theme-text mb-1">{t('auth.welcomeBack')}</h2>

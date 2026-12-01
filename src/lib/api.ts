@@ -1,5 +1,5 @@
 import axios, { type AxiosRequestConfig } from 'axios';
-import { buildDevicePayload, generateDeviceFingerprint } from './device';
+import { buildDevicePayload, generateDeviceFingerprint, learnServerClock } from './device';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -33,12 +33,31 @@ function renewLogin(): Promise<string> {
       const refreshToken = localStorage.getItem('refresh_token');
       if (!refreshToken) throw new Error('No refresh token available');
       // The renewal is signed by this browser's device key (students), so a copied token can't be renewed elsewhere.
-      const device = await buildDevicePayload('refresh').catch(() => undefined);
-      const res = await axios.post(
-        `${BASE_URL}/auth/refresh`,
-        { device },
-        { headers: { Authorization: `Bearer ${refreshToken}`, 'x-device-id': generateDeviceFingerprint() } },
-      );
+      const send = async () => {
+        const device = await buildDevicePayload('refresh').catch(() => undefined);
+        return axios.post(
+          `${BASE_URL}/auth/refresh`,
+          { device },
+          { headers: { Authorization: `Bearer ${refreshToken}`, 'x-device-id': generateDeviceFingerprint() } },
+        );
+      };
+      let res;
+      try {
+        res = await send();
+      } catch (err: any) {
+        const data = err?.response?.data;
+        // Computer clock is wrong: sign again with the server's time.
+        if (data?.code === 'DEVICE_CLOCK' && learnServerClock(data.serverTime)) {
+          res = await send();
+        } else {
+          // Another tab of this browser renewed first (each renewal replaces the token): use its result
+          // instead of signing the student out.
+          const latest = localStorage.getItem('refresh_token');
+          const access = localStorage.getItem('access_token');
+          if (latest && latest !== refreshToken && access) return access;
+          throw err;
+        }
+      }
       localStorage.setItem('access_token', res.data.accessToken);
       localStorage.setItem('refresh_token', res.data.refreshToken);
       if (res.data.user) localStorage.setItem('user', JSON.stringify(res.data.user));
@@ -82,7 +101,7 @@ instance.interceptors.response.use(
       } catch (err: any) {
         // Tell the sign-in screen why (device removed or changed by an admin).
         const code = err?.response?.data?.code;
-        if (code === 'DEVICE_REVOKED' || code === 'UNRECOGNIZED_DEVICE' || code === 'DEVICE_PROOF_FAILED') {
+        if (code === 'DEVICE_REVOKED' || code === 'UNRECOGNIZED_DEVICE' || code === 'DEVICE_PROOF_FAILED' || code === 'BROWSER_SIGNED_OUT') {
           sessionStorage.setItem('device_signout', code);
         }
         localStorage.removeItem('access_token');

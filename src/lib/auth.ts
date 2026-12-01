@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import type { Profile, UserRole } from './types';
 import i18n from './i18n';
-import { buildDevicePayload } from './device';
+import { buildDevicePayload, learnServerClock } from './device';
 
 export interface DeviceInfo {
   deviceType?: string;
@@ -29,10 +29,31 @@ export type AuthError = {
   currentDevice?: DeviceInfo;
   /** Blocked by the trusted-device check: "other_device" or "needs_approval". */
   deviceReason?: string;
+  /** What to tell the student: "other_device", "similar_device" or "unverified_browser". */
+  deviceDetail?: string;
   /** Short-lived token to request a device change from the blocked screen. */
   changeToken?: string;
   pendingRequest?: boolean;
 };
+
+/**
+ * Sends a sign-in or registration with this device's details. If the computer's clock is wrong the
+ * server says so (DEVICE_CLOCK) and we sign again with the corrected time, once, without the student
+ * noticing.
+ */
+async function postWithDevice(url: string, body: Record<string, unknown>, purpose: 'login' | 'register') {
+  const send = async () => {
+    const device = await buildDevicePayload(purpose).catch(() => undefined);
+    return api.post(url, { ...body, device });
+  };
+  try {
+    return await send();
+  } catch (err: any) {
+    const data = err?.response?.data;
+    if (data?.code === 'DEVICE_CLOCK' && learnServerClock(data.serverTime)) return send();
+    throw err;
+  }
+}
 
 interface RegisterInput {
   fullName: string;
@@ -99,8 +120,7 @@ export function useAuth() {
     async (input: RegisterInput): Promise<{ error: AuthError | null; status?: string }> => {
       setError(null);
       try {
-        const device = await buildDevicePayload('register').catch(() => undefined);
-        const res = await api.post('/auth/register', { ...input, device });
+        const res = await postWithDevice('/auth/register', { ...input }, 'register');
         const data = res.data;
 
         if (data.status === 'PENDING_APPROVAL') {
@@ -140,8 +160,7 @@ export function useAuth() {
     ): Promise<{ error: AuthError | null }> => {
       setError(null);
       try {
-        const device = await buildDevicePayload('login').catch(() => undefined);
-        const { data } = await api.post('/auth/login', { email, password, deviceId, device });
+        const { data } = await postWithDevice('/auth/login', { email, password, deviceId }, 'login');
 
         localStorage.setItem('access_token', data.accessToken);
         localStorage.setItem('refresh_token', data.refreshToken);
@@ -167,6 +186,7 @@ export function useAuth() {
             registeredDevice: errorData?.registeredDevice,
             currentDevice: errorData?.currentDevice,
             deviceReason: errorData?.reason,
+            deviceDetail: errorData?.detail,
             changeToken: errorData?.changeToken,
             pendingRequest: errorData?.pendingRequest,
           },

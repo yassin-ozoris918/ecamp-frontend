@@ -204,7 +204,9 @@
       "missingProgram": "Please select a program.",
       "deviceRevoked": "This device was removed from your account. Please sign in again.",
       "deviceProofFailed": "This browser couldn't be verified. Please sign in again.",
-      "deviceChangeExpired": "This request expired. Sign in again from this device to send a new one."
+      "deviceChangeExpired": "This request expired. Sign in again from this device to send a new one.",
+      "deviceClock": "Your computer's date and time look wrong. Set them to automatic and try again.",
+      "browserSignedOut": "This browser was signed out. Sign in again to continue."
     },
     "program": "Program",
     "facultyName": "Faculty Name",
@@ -978,7 +980,14 @@
       "android_tablet": "Android tablet",
       "unknown": "device",
       "registered": "registered device"
-    }
+    },
+    "similarTitle": "We need to confirm this device",
+    "similarBody": "This looks like your device, but some details are different from usual (another browser, screen or graphics setting), and you already use 3 browsers on it.",
+    "unverifiedTitle": "We couldn't verify this browser",
+    "unverifiedBody": "This browser couldn't prove it's one you used before. This happens in private windows, or after the browser's data was cleared.",
+    "tryUsualBrowser": "Try signing in from the browser you normally use, in a normal (not private) window. If it still doesn't work, ask us to approve this one.",
+    "whyOneDevice": "For your account's safety, it works on one device only. Changed your device? Send a request and we'll review it.",
+    "browserSignedOut": "This browser was signed out because your account was used in another browser on your device. Just sign in again."
   },
   "devicesAdmin": {
     "title": "Devices",

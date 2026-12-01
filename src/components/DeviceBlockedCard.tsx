@@ -39,7 +39,9 @@ export function DeviceBlockedCard({ error, email }: { error: AuthError; email?: 
 
   const name = deviceName(reg?.kind, reg?.label);
   const since = reg?.since ? new Date(reg.since).toLocaleDateString(i18n.language?.startsWith('ar') ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
-  const needsApproval = error.deviceReason === 'needs_approval';
+  // Which situation, in plain words. Older servers only send deviceReason.
+  const detail = error.deviceDetail ?? (error.deviceReason === 'needs_approval' ? 'similar_device' : 'other_device');
+  const otherDevice = detail === 'other_device';
 
   const send = async () => {
     if (!error.changeToken) return;
@@ -64,10 +66,19 @@ export function DeviceBlockedCard({ error, email }: { error: AuthError; email?: 
           <DeviceIcon kind={reg?.kind} />
         </span>
         <div className="min-w-0 space-y-1">
-          <p className="font-semibold leading-snug">{t('deviceBlock.title')}</p>
+          <p className="font-semibold leading-snug">
+            {detail === 'unverified_browser' ? t('deviceBlock.unverifiedTitle') : detail === 'similar_device' ? t('deviceBlock.similarTitle') : t('deviceBlock.title')}
+          </p>
           <p className="text-sm text-theme-muted leading-relaxed">
-            {needsApproval ? t('deviceBlock.tooManyBrowsers') : t('deviceBlock.useDevice', { device: name })}
-            {since && !needsApproval && <span className="block text-xs mt-1">{t('deviceBlock.linkedOn', { date: since })}</span>}
+            {detail === 'unverified_browser'
+              ? t('deviceBlock.unverifiedBody')
+              : detail === 'similar_device'
+                ? t('deviceBlock.similarBody')
+                : t('deviceBlock.useDevice', { device: name })}
+            {since && otherDevice && <span className="block text-xs mt-1">{t('deviceBlock.linkedOn', { date: since })}</span>}
+          </p>
+          <p className="text-xs text-theme-muted leading-relaxed">
+            {otherDevice ? t('deviceBlock.whyOneDevice') : t('deviceBlock.tryUsualBrowser')}
           </p>
         </div>
       </div>
