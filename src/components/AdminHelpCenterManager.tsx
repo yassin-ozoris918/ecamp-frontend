@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import axios from 'axios';
+import { uploadVideo } from '../lib/videoUpload';
 import { HelpCircle, Plus, Edit2, Trash2, Video } from 'lucide-react';
 import { api } from '../lib/api';
 import { Badge, Modal, ProgressBar, Skeleton } from './ui';
@@ -124,48 +124,21 @@ export function AdminHelpCenterManager() {
 
       // If there's a file, upload it to Cloudflare Stream (or R2 fallback)
       if (videoFile && vidId && data.sourceType === 'CLOUDFLARE') {
-        const initRes = await api.post(`/tutorials/${vidId}/video/upload/init`, {
-          filename: videoFile.name,
-          mimetype: videoFile.type || 'video/mp4',
-          fileSize: videoFile.size,
+        // Resumable, retried upload (Cloudflare Stream tus, or R2); see lib/videoUpload.
+        await uploadVideo({
+          target: `/tutorials/${vidId}`,
+          file: videoFile,
+          onProgress: (p) => setUploadProgress(p.percent),
         });
-        const { uploadUrl, objectKey, assetUrl, provider } = initRes.data;
-
-        const isCloudflareStream =
-          provider === 'CLOUDFLARE_STREAM' ||
-          uploadUrl.includes('cloudflarestream.com') ||
-          uploadUrl.includes('videodelivery.net');
-
-        if (isCloudflareStream) {
-          const cfFormData = new FormData();
-          cfFormData.append('file', videoFile);
-          await axios.post(uploadUrl, cfFormData, {
-            onUploadProgress: (evt) => {
-              if (evt.total) {
-                setUploadProgress(Math.round((evt.loaded * 100) / evt.total));
-              }
-            },
-          });
-        } else {
-          await axios.put(uploadUrl, videoFile, {
-            headers: { 'Content-Type': videoFile.type || 'video/mp4' },
-            onUploadProgress: (evt) => {
-              if (evt.total) {
-                setUploadProgress(Math.round((evt.loaded * 100) / evt.total));
-              }
-            },
-          });
-        }
-
-        await api.post(`/tutorials/${vidId}/video/upload/complete`, { objectKey, assetUrl });
       }
 
       setVidModalOpen(false);
       setVideoFile(null);
       setUploadProgress(0);
       loadData();
-    } catch (err) {
-      alert('Error saving video');
+    } catch (err: any) {
+      const detail = err?.response?.data?.message || err?.message;
+      alert(detail ? `Error saving video: ${detail}` : 'Error saving video');
     } finally {
       setUploading(false);
     }

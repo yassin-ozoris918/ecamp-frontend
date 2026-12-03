@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import { ArrowUp, ArrowDown, FileQuestion, PlayCircle, Paperclip, Trash2, Edit3, Settings, FolderInput } from 'lucide-react';
+import { ArrowUp, ArrowDown, FileQuestion, PlayCircle, Paperclip, Trash2, Edit3, Settings, FolderInput, Upload, Lock } from 'lucide-react';
 import { SessionMoveModal } from './SessionMoveModal';
 import { Badge, Spinner } from './ui';
 import { useConfirm, ConfirmDialog } from '../hooks/useConfirm';
 import { InlineRename } from './common/InlineRename';
+import { SessionVideoUploadModal } from './SessionVideoUploadModal';
+import { useTranslation } from 'react-i18next';
 
 function ItemIcon({ type, className }: { type: string; className?: string }) {
   if (type === 'QUIZ') return <FileQuestion className={className} />;
@@ -67,6 +69,8 @@ export function LectureSequenceBuilder({
     [...list].sort((a, b) => (a.sortOrder ?? a.orderIndex ?? 0) - (b.sortOrder ?? b.orderIndex ?? 0));
   const [items, setItems] = useState(() => sortItems(initialItems));
   const [moving, setMoving] = useState<{ id: string; title: string } | null>(null);
+  const [uploadFor, setUploadFor] = useState<{ id: string; title: string } | null>(null);
+  const { t } = useTranslation();
 
   // Keep in sync when the parent reloads (after a rename, reorder, add or delete).
   useEffect(() => {
@@ -164,7 +168,14 @@ export function LectureSequenceBuilder({
             ) : (
               <span className="text-sm font-medium text-theme-muted block truncate">{item.title}</span>
             )}
-            <span className="text-[10px] text-theme-muted uppercase tracking-wider block">{item.type}</span>
+            <span className="text-[10px] text-theme-muted uppercase tracking-wider flex items-center gap-1.5">
+              {item.type}
+              {item.type === 'SESSION' && typeof item.videoUrl === 'string' && item.videoUrl.startsWith('amaan:') && (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/10 px-1.5 py-0.5 normal-case tracking-normal font-semibold text-emerald-700 dark:text-emerald-300">
+                  <Lock className="w-2.5 h-2.5" /> {t('videoUpload.amaan.badge')}
+                </span>
+              )}
+            </span>
           </div>
 
           <div className="shrink-0 flex items-center gap-2">
@@ -186,6 +197,17 @@ export function LectureSequenceBuilder({
                 <Edit3 className="w-3.5 h-3.5" />
               </button>
             )}
+            {item.type === 'SESSION' && !item.videoUrl && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setUploadFor({ id: item.id, title: item.title }); }}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-colors"
+                title={t('videoUpload.uploadVideo')}
+              >
+                <Upload className="w-3 h-3" />
+                {t('videoUpload.noVideo')} · {t('videoUpload.uploadVideo')}
+              </button>
+            )}
             {item.type === 'SESSION' && (
               <button
                 type="button"
@@ -204,6 +226,7 @@ export function LectureSequenceBuilder({
           </div>
         </div>
       ))}
+      <SessionVideoUploadModal session={uploadFor} onClose={() => setUploadFor(null)} onUploaded={() => { setUploadFor(null); onReordered(); }} />
       <SessionMoveModal open={!!moving} session={moving} fromLectureId={lectureId} onClose={() => setMoving(null)} onDone={onReordered} />
     </div>
   );

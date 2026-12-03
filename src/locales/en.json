@@ -952,7 +952,9 @@
     "protectionTitle": "Video stopped",
     "protectionDesc": "The video's protection layer was changed, so playback stopped. Reload the page to keep watching.",
     "reload": "Reload page",
-    "unpublished": "This lecture isn't available right now. Check back later."
+    "unpublished": "This lecture isn't available right now. Check back later.",
+    "secureLoadFailed": "Couldn't load the secure player. Check your connection and reload the page.",
+    "securePlayFailed": "The secure video couldn't play. Reload the page to try again."
   },
   "deviceBlock": {
     "title": "This account is linked to another device",
@@ -1248,5 +1250,86 @@
     "streak_zero": "No streak yet",
     "streak_one": "{{count}}-day streak",
     "streak_other": "{{count}}-day streak"
+  },
+  "videoUpload": {
+    "selectVideo": "Click to choose a video",
+    "formats": "MP4, MOV, MKV or WebM · large files are fine",
+    "remove": "Remove",
+    "ready": "Ready to upload",
+    "phase": {
+      "starting": "Preparing the upload…",
+      "uploading": "Uploading…",
+      "resumed": "Continuing the earlier upload…",
+      "offline": "No internet. The upload continues by itself when you're back online.",
+      "retrying": "Connection problem. Trying again in {{seconds}} s…",
+      "finishing": "Finishing up…",
+      "done": "Uploaded. Cloudflare is preparing the video; it can take a few minutes before it plays."
+    },
+    "sizeOf": "{{loaded}} of {{total}}",
+    "speed": "{{speed}}/s",
+    "eta": "about {{time}} left",
+    "time": {
+      "hm": "{{h}} h {{m}} min",
+      "m": "{{m}} min",
+      "s": "{{s}} s"
+    },
+    "cancel": "Cancel upload",
+    "retry": "Try again",
+    "resume": "Continue upload",
+    "keepUploading": "Keep uploading",
+    "confirmCancelTitle": "Cancel the upload?",
+    "confirmCancelNewSession": "The upload stops and the new session is removed.",
+    "confirmCancelExisting": "The upload stops. The session stays, without a video.",
+    "leaveWarning": "A video is still uploading. If you leave, it pauses; choose the same file again to continue.",
+    "errors": {
+      "bad_type": "This file type isn't supported. Use MP4, MOV, MKV or WebM.",
+      "empty": "This file is empty.",
+      "network": "The connection kept dropping. Your progress is saved: choose Continue upload to pick up where it stopped.",
+      "server": "The server had a problem. Try again in a minute.",
+      "processing": "Cloudflare couldn't read this video. Check that it plays on your computer, or export it again as MP4.",
+      "expired": "The upload link expired. Choose Try again to start a new upload.",
+      "rejected": "The upload was refused: {{detail}}",
+      "createSession": "Couldn't create the session: {{detail}}"
+    },
+    "resumeHint": "An earlier upload of “{{name}}” stopped at {{percent}}%. Choose the same file to continue from there.",
+    "noVideo": "No video",
+    "uploadVideo": "Upload video",
+    "uploadVideoTitle": "Upload a video for “{{title}}”",
+    "addSession": "Add session",
+    "addAndUpload": "Add and upload",
+    "videoLabel": "Video",
+    "source": {
+      "label": "Video source",
+      "cloudflare": "Cloudflare",
+      "cloudflareHint": "Default · upload from this computer",
+      "amaan": "Amaan (encrypted)",
+      "amaanHint": "Pick a video already uploaded on Amaan"
+    },
+    "amaan": {
+      "hint": "Upload and encrypt the video on Amaan's site first. Only videos Amaan has finished preparing are listed here.",
+      "notConfigured": "Amaan isn't set up on the server yet. Add AMAAN_API_KEY to the backend .env and restart it.",
+      "loadFailed": "Couldn't load your Amaan videos: {{detail}}",
+      "retry": "Try again",
+      "search": "Search your Amaan videos",
+      "empty": "No ready videos in your Amaan account yet. Upload on Amaan first; videos appear here once Amaan finishes preparing them.",
+      "noMatch": "No loaded video matches your search. Load more, or paste the video id below.",
+      "loadMore": "Load more",
+      "loading": "Loading your Amaan videos…",
+      "pasteLabel": "Or paste the video id from Amaan",
+      "pastePlaceholder": "e.g. 390a756f-ef46-4311-bfb7-120ff5efcc2d",
+      "selected": "Selected",
+      "linking": "Linking…",
+      "link": "Link video",
+      "linked": "Amaan video linked. Students can watch it now.",
+      "badge": "Amaan",
+      "errors": {
+        "AMAAN_BAD_ID": "That doesn't look like an Amaan video id.",
+        "AMAAN_NOT_FOUND": "No video with this id was found in your Amaan account.",
+        "AMAAN_NOT_READY": "Amaan is still preparing this video. Link it once it shows as ready on Amaan.",
+        "AMAAN_FAILED": "Amaan couldn't process this video. Upload it again on Amaan.",
+        "AMAAN_NOT_CONFIGURED": "Amaan isn't set up on the server yet. Add AMAAN_API_KEY to the backend .env and restart it.",
+        "generic": "Couldn't link the video: {{detail}}"
+      }
+    }
   }
 }

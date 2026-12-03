@@ -1,5 +1,4 @@
 import toast from 'react-hot-toast';
-import axios from 'axios';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useQueryClient, useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -37,6 +36,10 @@ import { useConfirm, ConfirmDialog } from '../hooks/useConfirm';
 import { QuizBuilderModal } from './QuizBuilderModal';
 import { AttachmentsModal } from './AttachmentsModal';
 import { LectureSequenceBuilder } from './LectureSequenceBuilder';
+import { VideoUploadBox, useVideoUpload } from './VideoUploadBox';
+import { AmaanVideoPicker, VideoSourceToggle, amaanLinkError, type VideoSource } from './AmaanVideoPicker';
+import { discardPendingUpload } from '../lib/videoUpload';
+import { useTranslation } from 'react-i18next';
 import { LectureFilesSection } from './LectureFilesSection';
 import { AIQuestionReviewStudio } from './AIQuestionReviewStudio';
 import { CourseTargetingModal } from './CourseTargetingModal';
@@ -1357,208 +1360,197 @@ function AddItemModal({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'processing' | 'done'>('idle');
+  const { t } = useTranslation();
+  const upload = useVideoUpload();
+  const uploading = upload.state.status === 'uploading';
+  // The session row is created once; retrying the upload reuses it instead of adding a duplicate.
+  const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
+  // Cloudflare is the default; Amaan links a video already uploaded (and encrypted) on Amaan's site.
+  const [source, setSource] = useState<VideoSource>('CLOUDFLARE');
+  const [amaanUid, setAmaanUid] = useState('');
+  const closeAfterCancelRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const { confirm, state: confirmState, handleConfirm, handleCancel } = useConfirm();
   const [passingScore, setPassingScore] = useState('70');
   const [timeLimit, setTimeLimit] = useState('');
   const [maxAttempts, setMaxAttempts] = useState('3');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const allowedTypes = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-matroska'];
-    if (!allowedTypes.includes(file.type)) {
-      setError('Invalid file type. Only MP4, MOV, MKV, and WebM are allowed.');
-      setVideoFile(null);
-      return;
+  /** Deletes the session this modal created (it has no video) and its unfinished upload. */
+  async function discardCreatedSession(id: string) {
+    await discardPendingUpload(`/sessions/${id}`);
+    try {
+      await api.delete(`/sessions/${id}`);
+    } catch {
+      /* already gone */
     }
-    setError(null);
-    setVideoFile(file);
+    setCreatedSessionId(null);
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (type === 'SESSION' && !videoFile) {
-      setError('Please select a video file.');
+    if (type === 'SESSION' && source === 'CLOUDFLARE' && !videoFile) {
+      setError(t('videoUpload.selectVideo'));
+      return;
+    }
+    if (type === 'SESSION' && source === 'AMAAN' && !amaanUid) {
+      setError(t('videoUpload.amaan.errors.AMAAN_BAD_ID'));
       return;
     }
     setBusy(true);
     setError(null);
 
     try {
-      const endpoint = type === 'SESSION' ? '/sessions' : type === 'QUIZ' ? '/quizzes' : '/homeworks';
-      const { data } = await api.post(endpoint, {
-        lectureId,
-        title: title.trim(),
-        description: description.trim() || null,
-        timeLimit: type === 'QUIZ' && timeLimit ? Number(timeLimit) : undefined,
-        passGrade: type === 'QUIZ' && passingScore ? Number(passingScore) : undefined,
-        maxAttempts: type === 'QUIZ' && maxAttempts ? Number(maxAttempts) : undefined,
-        sortOrder,
-      });
-
-      if (type === 'SESSION' && videoFile) {
-        setUploading(true);
-        setUploadProgress(0);
-        setUploadStatus('uploading');
-
-        let directUploadSuccessful = false;
+      let sessionId = createdSessionId;
+      if (type !== 'SESSION' || !sessionId) {
+        const endpoint = type === 'SESSION' ? '/sessions' : type === 'QUIZ' ? '/quizzes' : '/homeworks';
         try {
-          // 1. Initialize Upload
-          const initRes = await api.post(`/sessions/${data.id}/video/upload/init`, {
-            filename: videoFile.name,
-            mimetype: videoFile.type || 'video/mp4',
-            fileSize: videoFile.size,
+          const { data } = await api.post(endpoint, {
+            lectureId,
+            title: title.trim(),
+            description: description.trim() || null,
+            timeLimit: type === 'QUIZ' && timeLimit ? Number(timeLimit) : undefined,
+            passGrade: type === 'QUIZ' && passingScore ? Number(passingScore) : undefined,
+            maxAttempts: type === 'QUIZ' && maxAttempts ? Number(maxAttempts) : undefined,
+            sortOrder,
           });
-          const { uploadUrl, objectKey, assetUrl, provider } = initRes.data;
-          const isCloudflareStream =
-            provider === 'CLOUDFLARE_STREAM' ||
-            uploadUrl.includes('cloudflarestream.com') ||
-            uploadUrl.includes('videodelivery.net');
-          const cfFormData = isCloudflareStream ? new FormData() : null;
-          if (cfFormData) cfFormData.append('file', videoFile);
-
-          // 2. Direct R2 Upload via presigned URL
-          if (isCloudflareStream) {
-            await axios.post(uploadUrl, cfFormData, {
-              onUploadProgress: (progressEvent) => {
-                if (progressEvent.total) {
-                  const pct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-                  setUploadProgress(pct);
-                  if (pct >= 100) setUploadStatus('processing');
-                }
-              },
-            });
-          } else await axios.put(uploadUrl, videoFile, {
-            headers: {
-              'Content-Type': videoFile.type || 'video/mp4'
-            },
-            onUploadProgress: (progressEvent) => {
-              if (progressEvent.total) {
-                const pct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-                setUploadProgress(pct);
-                if (pct >= 100) setUploadStatus('processing');
-              }
-            },
-          });
-
-          // 3. Finalize Upload
-          await api.post(`/sessions/${data.id}/video/upload/complete`, {
-            objectKey,
-            assetUrl
-          });
-
-          directUploadSuccessful = true;
-        } catch (directUploadError) {
-          console.warn('Direct upload failed (possibly due to CORS), falling back to backend upload:', directUploadError);
-          // Fallback to Phase 13 backend upload
-          setUploadProgress(0);
-          setUploadStatus('uploading');
-          const formData = new FormData();
-          formData.append('video', videoFile);
-          
-          await api.post(`/sessions/${data.id}/upload-video`, formData, {
-            onUploadProgress: (progressEvent) => {
-              if (progressEvent.total) {
-                const pct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-                setUploadProgress(pct);
-                if (pct >= 100) setUploadStatus('processing');
-              }
-            },
-          });
-          directUploadSuccessful = true;
+          sessionId = data.id as string;
+        } catch (err: any) {
+          const detail = err.response?.data?.message || err.message;
+          setError(type === 'SESSION' ? t('videoUpload.errors.createSession', { detail }) : detail);
+          return;
         }
+        if (type === 'SESSION') setCreatedSessionId(sessionId);
+      } else {
+        // Retrying: keep the session's title/description in step with the form.
+        await api.put(`/sessions/${sessionId}`, { title: title.trim(), description: description.trim() || null }).catch(() => {});
+      }
 
-        if (directUploadSuccessful) {
-          setUploadStatus('done');
-          setUploadProgress(100);
+      if (type === 'SESSION' && source === 'AMAAN' && sessionId) {
+        try {
+          await api.post(`/sessions/${sessionId}/video/amaan`, { uid: amaanUid });
+        } catch (err: any) {
+          setError(amaanLinkError(t, err)); // the session is kept: fix the choice and press Add again
+          return;
         }
+        // An earlier Cloudflare attempt for this session (if any) is no longer needed.
+        await discardPendingUpload(`/sessions/${sessionId}`);
+        toast.success(t('videoUpload.amaan.linked'));
+      } else if (type === 'SESSION' && videoFile && sessionId) {
+        setBusy(false);
+        const result = await upload.start(`/sessions/${sessionId}`, videoFile);
+        if (result === 'cancelled') {
+          await discardCreatedSession(sessionId);
+          if (closeAfterCancelRef.current) {
+            closeAfterCancelRef.current = false;
+            onClose();
+          }
+          return;
+        }
+        if (result !== 'done') return; // the box shows the error and a Retry / Continue button
+        toast.success(t('videoUpload.phase.done'));
       }
 
       setTitle('');
       setDescription('');
       setVideoFile(null);
+      setAmaanUid('');
       setPassingScore('70');
       setTimeLimit('');
-      setUploadProgress(0);
-      setUploadStatus('idle');
+      setCreatedSessionId(null);
+      upload.reset();
       onAdded();
     } catch (err: any) {
       setError(err.response?.data?.message || err.message);
     } finally {
       setBusy(false);
-      setUploading(false);
     }
   }
 
+  /** Cancel / Esc / backdrop: never silently drop a running upload or leave an empty session behind. */
+  async function requestClose() {
+    if (!createdSessionId || upload.state.status === 'done') {
+      onClose();
+      return;
+    }
+    if (busy) return; // a link request is running; wait for it
+    if (!uploading && upload.state.status !== 'error') {
+      // Nothing is uploading (e.g. an Amaan link was refused): just remove the empty session.
+      await discardCreatedSession(createdSessionId);
+      onClose();
+      return;
+    }
+    const ok = await confirm(
+      t('videoUpload.confirmCancelTitle'),
+      t('videoUpload.confirmCancelNewSession'),
+      undefined,
+      t('videoUpload.cancel'),
+      t('videoUpload.keepUploading'),
+    );
+    if (!ok) return;
+    if (uploading) {
+      closeAfterCancelRef.current = true;
+      upload.cancel(); // handleSubmit removes the session once the upload has stopped
+      return;
+    }
+    await discardCreatedSession(createdSessionId);
+    onClose();
+  }
+
+  async function requestCancelUpload() {
+    const ok = await confirm(
+      t('videoUpload.confirmCancelTitle'),
+      t('videoUpload.confirmCancelNewSession'),
+      undefined,
+      t('videoUpload.cancel'),
+      t('videoUpload.keepUploading'),
+    );
+    if (ok) upload.cancel();
+  }
+
   return (
-    <Modal open={open} onClose={onClose} title={`Add ${type.charAt(0) + type.slice(1).toLowerCase()}`}>
-      <form onSubmit={handleSubmit} className="space-y-4">
+    <Modal open={open} onClose={requestClose} title={`Add ${type.charAt(0) + type.slice(1).toLowerCase()}`}>
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="label">Title</label>
           <input dir="auto" className="input" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
         </div>
         {type === 'SESSION' && (
           <div>
-            <label className="label">Video</label>
-            {videoFile ? (
-              <div className="rounded-xl bg-secondary-500/10 border border-secondary-500/20 p-3 flex flex-col gap-2">
-                <div className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-secondary-300 shrink-0" />
-                  <span className="text-sm text-secondary-200 flex-1 truncate">{videoFile.name}</span>
-                  {!uploading && (
-                    <button type="button" onClick={() => setVideoFile(null)} className="btn-ghost text-xs shrink-0">Remove</button>
-                  )}
-                </div>
-                {uploading && (
-                  <div className="space-y-1.5">
-                    {/* Progress bar */}
-                    <div className="w-full h-2 rounded-full bg-white/[0.08] overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-300 ease-out"
-                        style={{
-                          width: `${uploadProgress}%`,
-                          background: uploadStatus === 'done'
-                            ? 'linear-gradient(90deg, #22c55e, #16a34a)'
-                            : uploadStatus === 'processing'
-                            ? 'linear-gradient(90deg, #f59e0b, #d97706)'
-                            : 'linear-gradient(90deg, #06b6d4, #0284c7)',
-                        }}
-                      />
-                    </div>
-                    {/* Status text */}
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium" style={{
-                        color: uploadStatus === 'done' ? '#4ade80'
-                          : uploadStatus === 'processing' ? '#fbbf24'
-                          : '#67e8f9'
-                      }}>
-                        {uploadStatus === 'done' ? '✓ Upload complete'
-                          : uploadStatus === 'processing' ? '⚙ Processing on server…'
-                          : `⬆ Uploading…`}
-                      </span>
-                      <span className="text-xs text-theme-muted font-mono">
-                        {uploadProgress}%
-                      </span>
-                    </div>
-                  </div>
-                )}
-                {!uploading && uploadProgress === 0 && (
-                  <span className="text-xs text-theme-muted">Ready to upload</span>
-                )}
-              </div>
+            <label className="label">{t('videoUpload.videoLabel')}</label>
+            <div className="mb-3">
+              <VideoSourceToggle
+                value={source}
+                disabled={uploading || busy}
+                onChange={(v) => {
+                  setSource(v);
+                  setError(null);
+                }}
+              />
+            </div>
+            {source === 'AMAAN' ? (
+              <AmaanVideoPicker
+                value={amaanUid}
+                onChange={(uid) => {
+                  setAmaanUid(uid);
+                  setError(null); // the last error was about the previous choice
+                }}
+                disabled={busy}
+              />
             ) : (
-              <label className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-white/[0.08] p-6 cursor-pointer hover:border-accent-500/40 transition-colors">
-                <Upload className="w-6 h-6 text-theme-muted" />
-                <span className="text-sm text-theme-muted">
-                  Click to select video
-                </span>
-                <span className="text-xs text-theme-muted">MP4, MOV, MKV, WebM</span>
-                <input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-matroska" className="hidden" onChange={handleUpload} />
-              </label>
+            <VideoUploadBox
+              file={videoFile}
+              onFileChange={(f, err) => {
+                setVideoFile(f);
+                setError(err ?? null);
+                if (upload.state.status !== 'uploading') upload.reset();
+              }}
+              state={upload.state}
+              onCancel={requestCancelUpload}
+              onRetry={() => formRef.current?.requestSubmit()}
+              resumeTarget={createdSessionId ? `/sessions/${createdSessionId}` : undefined}
+            />
             )}
           </div>
         )}
@@ -1589,15 +1581,34 @@ function AddItemModal({
               <Sparkles className="w-4 h-4" /> Generate with AI
             </button>
           )}
-          <button type="button" onClick={onClose} disabled={uploading} className="btn-ghost">Cancel</button>
-          <button type="submit" disabled={busy || uploading || !title.trim() || (type === 'SESSION' && !videoFile)} className="btn-primary">
+          <button type="button" onClick={requestClose} className="btn-ghost">Cancel</button>
+          <button
+            type="submit"
+            disabled={
+              busy ||
+              uploading ||
+              !title.trim() ||
+              (type === 'SESSION' &&
+                (source === 'AMAAN' ? !amaanUid : !videoFile || upload.state.status === 'error'))
+            }
+            className="btn-primary"
+          >
             {uploading
-              ? (uploadStatus === 'processing' ? 'Processing…' : `Uploading ${uploadProgress}%`)
+              ? `${upload.state.progress?.percent ?? 0}%`
               : busy ? 'Saving…'
               : 'Add'}
           </button>
         </div>
       </form>
+      <ConfirmDialog
+        open={confirmState.open}
+        title={confirmState.title}
+        message={confirmState.message}
+        confirmText={confirmState.confirmText}
+        cancelText={confirmState.cancelText}
+        onConfirm={handleConfirm}
+        onCancel={handleCancel}
+      />
     </Modal>
   );
 }

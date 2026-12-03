@@ -37,9 +37,13 @@ import { useTranslation } from 'react-i18next';
 
 // Minimal type matching official documented API methods
 interface AmaanPlayerInstance {
-  addEventListener(event: string, callback: () => void): void;
-  removeEventListener(event: string, callback: () => void): void;
+  addEventListener(event: string, callback: (data?: any) => void): void;
+  removeEventListener(event: string, callback: (data?: any) => void): void;
+  pause?(): void;
 }
+
+/** Amaan player host; overridable only at build time for local testing against a stand-in. */
+const AMAAN_ORIGIN = (import.meta.env.VITE_AMAAN_PLAYER_ORIGIN as string | undefined) || 'https://api.amaaan.net';
 
 interface AmaanPlayerStatic {
   getInstance(iframe: HTMLIFrameElement): AmaanPlayerInstance;
@@ -637,6 +641,7 @@ function VideoPlayer({
     }
     try {
       cfPlayerRef.current?.pause?.();
+      playerInstanceRef.current?.pause?.();
     } catch {
       /* player not ready */
     }
@@ -780,6 +785,7 @@ function VideoPlayer({
     let handleInit: (() => void) | null = null;
     let handleError: (() => void) | null = null;
     let handleEnded: (() => void) | null = null;
+    let handleAmaanTime: ((data?: any) => void) | null = null;
 
     const loadAmaanPlayer = async () => {
       if (!window.AmaanPlayer) {
@@ -790,7 +796,7 @@ function VideoPlayer({
         if (!script) {
           script = document.createElement('script');
           script.id = scriptId;
-          script.src = 'https://api.amaaan.net/static/main/js/amaan-player.min.js';
+          script.src = `${AMAAN_ORIGIN}/static/main/js/amaan-player.min.js`;
           document.head.appendChild(script);
         }
 
@@ -818,7 +824,24 @@ function VideoPlayer({
 
         handleError = () => {
           if (!mounted) return;
-          setAmaanError('Failed to play secure video.');
+          setAmaanError(t('player.securePlayFailed'));
+        };
+
+        // View limit: count real playback time (same 10-second rule as the other players).
+        handleAmaanTime = (data?: any) => {
+          if (!mounted) return;
+          const now = Number(data?.currentTime ?? data?.data?.currentTime);
+          if (!Number.isFinite(now)) return;
+          const prev = lastTimeRef.current;
+          lastTimeRef.current = now;
+          if (prev === null) return;
+          const delta = now - prev;
+          if (delta > 0 && delta <= 2) {
+            accumulatedPlaySecondsRef.current += delta;
+            if (!viewConsumedRef.current && accumulatedPlaySecondsRef.current >= VIEW_THRESHOLD_SECONDS) {
+              handleConsumeView();
+            }
+          }
         };
 
         handleEnded = () => {
@@ -829,14 +852,15 @@ function VideoPlayer({
         playerInstance.addEventListener('init', handleInit);
         playerInstance.addEventListener('error', handleError);
         playerInstance.addEventListener('ended', handleEnded);
+        playerInstance.addEventListener('timeupdate', handleAmaanTime);
       } catch (err) {
         console.error('Amaan initialization error', err);
-        if (mounted) setAmaanError('Failed to initialize secure player.');
+        if (mounted) setAmaanError(t('player.secureLoadFailed'));
       }
     };
 
     loadAmaanPlayer().catch(() => {
-      if (mounted) setAmaanError('Failed to load secure player.');
+      if (mounted) setAmaanError(t('player.secureLoadFailed'));
     });
 
     return () => {
@@ -845,6 +869,7 @@ function VideoPlayer({
         if (handleInit) playerInstance.removeEventListener('init', handleInit);
         if (handleError) playerInstance.removeEventListener('error', handleError);
         if (handleEnded) playerInstance.removeEventListener('ended', handleEnded);
+        if (handleAmaanTime) playerInstance.removeEventListener('timeupdate', handleAmaanTime);
       }
     };
   }, [streamData]);
@@ -1065,7 +1090,7 @@ function VideoPlayer({
         ) : streamData ? (
           streamData.provider === 'AMAAN' ? (
             (() => {
-              const url = new URL('https://api.amaaan.net/amaan/player/video/');
+              const url = new URL(`${AMAAN_ORIGIN}/amaan/player/video/`);
               url.searchParams.set('otp', streamData.otp);
               url.searchParams.set('playbackInfo', streamData.playbackInfo);
               return (
