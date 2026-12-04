@@ -1,38 +1,59 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Trophy, Flame, Star, Crown, Medal } from 'lucide-react';
-import { api } from '../lib/api';
+import { Trophy, Flame, Star, Crown, Medal, EyeOff } from 'lucide-react';
+import { api, client } from '../lib/api';
 import { useAuth } from '../lib/authContext';
 import type { LeaderboardEntry } from '../lib/types';
 import { Skeleton } from './ui';
+import { LeaderboardPrivacyToggle } from './LeaderboardPrivacyToggle';
 
 export function Leaderboard() {
   const { profile } = useAuth();
   const { t } = useTranslation();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const isStudent = profile?.role === 'STUDENT';
+  // The student's own leaderboard setting and private rank (from my-stats).
+  const [mine, setMine] = useState<{ hidden: boolean; rank: number | null; xp: number } | null>(null);
+
+  const loadMine = useCallback(async () => {
+    if (!isStudent) return;
+    const s = await client
+      .get<{ xp: number; rank: number | null; hideFromLeaderboard?: boolean }>('/gamification/my-stats')
+      .catch(() => null);
+    if (s && typeof s === 'object') setMine({ hidden: !!s.hideFromLeaderboard, rank: s.rank ?? null, xp: s.xp ?? 0 });
+  }, [isStudent]);
+
+  const loadBoard = useCallback(async () => {
+    try {
+      const { data } = await api.get('/gamification/leaderboard');
+      // The backend returns rank natively or just an array ordered by xp.
+      // Let's add rank based on index.
+      // The API sends camelCase (fullName, streakDays); the screen uses full_name / streak_days.
+      const mapped = (Array.isArray(data) ? data : []).map((d: any, i: number) => ({
+        ...d,
+        full_name: d.full_name ?? d.fullName ?? '',
+        streak_days: d.streak_days ?? d.streakDays ?? 0,
+        rank: i + 1,
+      }));
+      setEntries(mapped);
+    } catch (e) {
+      console.error(e);
+      setEntries([]);
+    }
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const { data } = await api.get('/gamification/leaderboard');
-        // The backend returns rank natively or just an array ordered by xp.
-        // Let's add rank based on index.
-        // The API sends camelCase (fullName, streakDays); the screen uses full_name / streak_days.
-        const mapped = (Array.isArray(data) ? data : []).map((d: any, i: number) => ({
-          ...d,
-          full_name: d.full_name ?? d.fullName ?? '',
-          streak_days: d.streak_days ?? d.streakDays ?? 0,
-          rank: i + 1,
-        }));
-        setEntries(mapped);
-      } catch (e) {
-        console.error(e);
-        setEntries([]);
-      }
-      setLoading(false);
-    })();
-  }, []);
+    loadBoard();
+    loadMine();
+  }, [loadBoard, loadMine]);
+
+  const onPrivacyChange = (hidden: boolean) => {
+    setMine((m) => (m ? { ...m, hidden } : m));
+    loadBoard();
+    loadMine();
+  };
 
   const podium = entries.slice(0, 3);
   const rest = entries.slice(3);
@@ -46,6 +67,25 @@ export function Leaderboard() {
         </h1>
         <p className="text-sm text-theme-muted mt-1">{t('leaderboard.subtitle')}</p>
       </div>
+
+      {isStudent && mine && (
+        <div className={`glass rounded-2xl p-5 space-y-4 ${mine.hidden ? 'border border-accent-500/30' : ''}`}>
+          {mine.hidden && (
+            <div className="flex items-start gap-3 text-sm">
+              <EyeOff className="w-4 h-4 mt-0.5 shrink-0 text-accent-700 dark:text-accent-300" />
+              <p className="text-theme-text">
+                {t('leaderboardPrivacy.hiddenNotice')}{' '}
+                {mine.rank != null && (
+                  <span className="font-semibold">
+                    {t('leaderboardPrivacy.privateRank', { rank: mine.rank, xp: mine.xp.toLocaleString() })}
+                  </span>
+                )}
+              </p>
+            </div>
+          )}
+          <LeaderboardPrivacyToggle hidden={mine.hidden} onChange={onPrivacyChange} />
+        </div>
+      )}
 
       {/* Podium */}
       {loading ? (

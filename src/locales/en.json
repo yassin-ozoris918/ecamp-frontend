@@ -1251,6 +1251,15 @@
     "streak_one": "{{count}}-day streak",
     "streak_other": "{{count}}-day streak"
   },
+  "leaderboardPrivacy": {
+    "sectionTitle": "Leaderboard privacy",
+    "label": "Hide me from the leaderboard",
+    "offHint": "Other students can see your name, photo and points on the leaderboard.",
+    "onHint": "You're hidden. Other students can't see your name, photo or points on the leaderboard. Your teachers still see your progress.",
+    "hiddenNotice": "You're hidden from the leaderboard. Only you can see this.",
+    "privateRank": "Your place would be #{{rank}} with {{xp}} XP.",
+    "saveFailed": "Couldn't save your choice. Please try again."
+  },
   "videoUpload": {
     "selectVideo": "Click to choose a video",
     "formats": "MP4, MOV, MKV or WebM · large files are fine",

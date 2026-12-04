@@ -5,6 +5,7 @@ import { User, Lock, Camera, ShieldAlert, Edit2, GraduationCap, Save } from 'luc
 import type { HighSchoolSystem, StudyMode, StudyLanguage, HighSchoolGrade, TraditionalBranch, BaccalaureatePath } from '../lib/types';
 import { Spinner, Badge } from './ui';
 import { Modal } from './Modal';
+import { LeaderboardPrivacyToggle } from './LeaderboardPrivacyToggle';
 import { AcademicDropdowns } from './AcademicDropdowns';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +13,11 @@ import { useTranslation } from 'react-i18next';
 export function ProfileScreen() {
   const { profile, refetchProfile, updateProfile } = useAuth();
   const { t } = useTranslation();
+
+  // A profile saved at sign-in may not carry the leaderboard setting yet: refresh it once.
+  useEffect(() => {
+    if (profile?.role === 'STUDENT' && profile.hideFromLeaderboard === undefined) refetchProfile();
+  }, []);
   
   // Password State
   const [currentPassword, setCurrentPassword] = useState('');
@@ -489,6 +495,16 @@ export function ProfileScreen() {
               </div>
             </form>
           </div>
+
+          {/* Leaderboard privacy (students only) */}
+          {profile.role === 'STUDENT' && (
+            <div className="glass rounded-3xl p-8" id="leaderboard-privacy">
+              <h2 className="text-xl font-display font-bold text-theme-text mb-6 border-b border-theme-border pb-6">
+                {t('leaderboardPrivacy.sectionTitle')}
+              </h2>
+              <LeaderboardPrivacyToggle hidden={!!profile.hideFromLeaderboard} />
+            </div>
+          )}
 
           {/* Change Password Form */}
           <div className="glass rounded-3xl p-8">

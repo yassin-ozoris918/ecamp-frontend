@@ -57,6 +57,8 @@ export interface Profile {
   xp: number;
   streak_days?: number;
   streakDays?: number;
+  /** The student chose not to appear on the leaderboard. */
+  hideFromLeaderboard?: boolean;
   last_login_date?: string | null;
   lastLoginAt?: string | null;
   is_active?: boolean;
