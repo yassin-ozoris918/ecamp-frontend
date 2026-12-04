@@ -15,6 +15,7 @@ import { Link } from '../lib/router';
 import type { Course, CourseProgressItem } from '../lib/types';
 import { Badge, EmptyState, ProgressBar, Skeleton } from './ui';
 import { useTranslation } from 'react-i18next';
+import { useCountUp } from '../hooks/useCountUp';
 
 import { COURSE_COVERS } from '../lib/covers';
 import { ContinueLearning } from './student/ContinueLearning';
@@ -61,8 +62,8 @@ export function StudentDashboard() {
       {/* Greeting */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <p className="text-sm text-theme-muted">{t('dashboard.welcomeBack')}</p>
-          <h1 className="text-3xl font-display font-bold text-theme-text mt-1">{profile?.full_name}</h1>
+          <p className="text-sm text-theme-muted">{t(greetingKey())}</p>
+          <h1 className="text-3xl sm:text-4xl font-display font-extrabold mt-1 pb-1 bg-gradient-to-r from-[#12298f] via-accent-700 to-[#1cc0d0] dark:from-white dark:via-accent-200 dark:to-accent-400 bg-clip-text text-transparent">{profile?.full_name}</h1>
         </div>
       </div>
 
@@ -70,37 +71,37 @@ export function StudentDashboard() {
       <ContinueLearning />
 
       {/* Stats row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 stagger">
         <StatCard
           icon={<Star className="w-5 h-5" />}
           label={t('dashboard.totalXp')}
           value={stats?.xp ?? 0}
-          color="text-gold-700 dark:text-gold-300"
-          bg="bg-gold-500/10"
+          color="text-white"
+          bg="bg-gradient-to-br from-gold-300 to-warning-600 shadow-[0_8px_18px_-8px_rgba(234,179,8,0.9)]"
           loading={loading}
         />
         <StatCard
           icon={<Flame className="w-5 h-5" />}
           label={t('dashboard.dayStreak')}
           value={stats?.streakDays ?? 0}
-          color="text-orange-700 dark:text-orange-300"
-          bg="bg-orange-500/10"
+          color="text-white"
+          bg="bg-gradient-to-br from-orange-400 to-rose-600 shadow-[0_8px_18px_-8px_rgba(249,115,22,0.9)]"
           loading={loading}
         />
         <StatCard
           icon={<BookOpen className="w-5 h-5" />}
           label={t('dashboard.courses')}
           value={courses.length}
-          color="text-accent-700 dark:text-accent-300"
-          bg="bg-accent-500/10"
+          color="text-white"
+          bg="bg-gradient-to-br from-accent-400 to-accent-700 shadow-[0_8px_18px_-8px_rgba(6,182,212,0.9)]"
           loading={loading}
         />
         <StatCard
           icon={<Trophy className="w-5 h-5" />}
           label={t('dashboard.globalRank')}
           value={stats?.rank ? `#${stats.rank}` : '—'}
-          color="text-secondary-700 dark:text-secondary-300"
-          bg="bg-secondary-500/10"
+          color="text-white"
+          bg="bg-gradient-to-br from-secondary-400 to-secondary-700 shadow-[0_8px_18px_-8px_rgba(16,185,129,0.9)]"
           loading={loading}
         />
       </div>
@@ -114,21 +115,21 @@ export function StudentDashboard() {
               className={`shrink-0 whitespace-nowrap text-base sm:text-lg font-display font-bold pb-2 transition-colors relative ${activeTab === 'my-courses' ? 'text-theme-text' : 'text-theme-muted hover:text-theme-text'}`}
             >
               {t('dashboard.yourCourses')}
-              {activeTab === 'my-courses' && <div className="absolute -bottom-[9px] inset-x-0 h-[2px] bg-accent-400 rounded-t" />}
+              {activeTab === 'my-courses' && <div className="absolute -bottom-[9px] inset-x-0 h-[3px] bg-gradient-to-r from-accent-400 to-[#12298f] dark:to-accent-200 rounded-t animate-grow-x" />}
             </button>
             <button
               onClick={() => setActiveTab('catalog')}
               className={`shrink-0 whitespace-nowrap text-base sm:text-lg font-display font-bold pb-2 transition-colors relative ${activeTab === 'catalog' ? 'text-theme-text' : 'text-theme-muted hover:text-theme-text'}`}
             >
               {t('dashboard.courseCatalog')}
-              {activeTab === 'catalog' && <div className="absolute -bottom-[9px] inset-x-0 h-[2px] bg-accent-400 rounded-t" />}
+              {activeTab === 'catalog' && <div className="absolute -bottom-[9px] inset-x-0 h-[3px] bg-gradient-to-r from-accent-400 to-[#12298f] dark:to-accent-200 rounded-t animate-grow-x" />}
             </button>
             <button
               onClick={() => setActiveTab('help')}
               className={`shrink-0 whitespace-nowrap text-base sm:text-lg font-display font-bold pb-2 transition-colors relative ${activeTab === 'help' ? 'text-theme-text' : 'text-theme-muted hover:text-theme-text'}`}
             >
               {t('nav.help', 'Help & Guides')}
-              {activeTab === 'help' && <div className="absolute -bottom-[9px] inset-x-0 h-[2px] bg-accent-400 rounded-t" />}
+              {activeTab === 'help' && <div className="absolute -bottom-[9px] inset-x-0 h-[3px] bg-gradient-to-r from-accent-400 to-[#12298f] dark:to-accent-200 rounded-t animate-grow-x" />}
             </button>
           </div>
           {courses.length > 0 && activeTab === 'my-courses' && (
@@ -141,7 +142,15 @@ export function StudentDashboard() {
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-56" />
+              <div key={i} className="rounded-3xl neu-raised overflow-hidden" aria-hidden="true">
+                <div className="skeleton-sheen !rounded-none h-32" />
+                <div className="p-5 space-y-3">
+                  <div className="skeleton-sheen h-5 w-3/4" />
+                  <div className="skeleton-sheen h-3 w-1/3" />
+                  <div className="skeleton-sheen h-2 w-full mt-6" />
+                  <div className="skeleton-sheen h-4 w-28" />
+                </div>
+              </div>
             ))}
           </div>
         ) : activeTab === 'help' ? (
@@ -160,7 +169,7 @@ export function StudentDashboard() {
               }
             />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 stagger">
               {(Array.isArray(courses) ? courses : []).map((course) => {
                 const pct = course.progressPct ?? 0;
                 const cover = COURSE_COVERS[course.id] ?? COURSE_COVERS.default;
@@ -168,22 +177,22 @@ export function StudentDashboard() {
                   <Link
                     key={course.id}
                     to={`/course/${course.id}`}
-                    className="group glass rounded-2xl overflow-hidden hover:border-white/[0.12] transition-all hover:-translate-y-0.5"
+                    className="group neu-raised lift-card rounded-3xl overflow-hidden focus:outline-none focus-visible:ring-4 focus-visible:ring-accent-400/40"
                   >
                     {/* Cover */}
                     <div
-                      className="h-32 relative bg-gradient-to-br bg-theme-secondary"
+                      className="h-32 relative overflow-hidden bg-gradient-to-br bg-theme-secondary"
                       style={{ background: course.thumbnailUrl ? 'none' : cover.gradient }}
                     >
                       {course.thumbnailUrl ? (
-                        <img src={course.thumbnailUrl} alt={course.title} className="w-full h-full object-cover absolute inset-0" />
+                        <img src={course.thumbnailUrl} alt={course.title} className="w-full h-full object-cover absolute inset-0 transition-transform duration-700 ease-out group-hover:scale-105" />
                       ) : (
-                        <BookOpen className="absolute bottom-3 end-4 w-14 h-14 text-white/25" aria-hidden="true" />
+                        <BookOpen className="absolute bottom-3 end-4 w-14 h-14 text-white/25 transition-transform duration-700 group-hover:scale-110 group-hover:-rotate-6" aria-hidden="true" />
                       )}
                       <div className="absolute inset-0 bg-theme-bg/20" />
                       {pct >= 100 ? (
                         <div className="absolute top-2 end-3">
-                          <Badge variant="success" className="bg-theme-bg/40 text-secondary-200 border-theme-border">
+                          <Badge variant="success" className="!bg-black/40 !text-white !border-white/20 backdrop-blur-sm">
                             <CheckCircle2 className="w-3 h-3" />
                             {t('dashboard.complete')}
                           </Badge>
@@ -201,7 +210,7 @@ export function StudentDashboard() {
 
                     {/* Content */}
                     <div className="p-5">
-                      <p className="font-display font-bold text-theme-text text-lg leading-snug group-hover:text-accent-200 transition-colors">
+                      <p className="font-display font-bold text-theme-text text-lg leading-snug group-hover:text-accent-700 dark:group-hover:text-accent-200 transition-colors">
                         {course.title}
                       </p>
                       <p className="text-xs text-theme-muted mt-1">
@@ -214,11 +223,11 @@ export function StudentDashboard() {
                           <span className="text-theme-muted">{t('dashboard.progress')}</span>
                           <span className="font-semibold text-theme-muted">{Math.round(pct)}%</span>
                         </div>
-                        <ProgressBar value={pct} variant="accent" />
+                        <ProgressBar value={pct} variant="accent" className="!h-2.5 !bg-[var(--neu-inset)] shadow-[inset_1px_1px_3px_var(--neu-dark)]" />
                       </div>
 
-                      <div className="mt-4 flex items-center gap-1.5 text-sm text-accent-700 dark:text-accent-300">
-                        <PlayCircle className="w-4 h-4" />
+                      <div className="mt-4 flex items-center gap-1.5 text-sm font-semibold text-accent-700 dark:text-accent-300">
+                        <PlayCircle className="w-4 h-4 transition-transform duration-300 group-hover:scale-125" />
                         <span>{pct > 0 ? t('dashboard.continue') : t('dashboard.startLearning')}</span>
                       </div>
                     </div>
@@ -235,14 +244,14 @@ export function StudentDashboard() {
               description={t('dashboard.catalogEmptyDesc')}
             />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 stagger">
               {(Array.isArray(catalogCourses) ? catalogCourses : []).map((course) => {
                 const cover = COURSE_COVERS[course.id] ?? COURSE_COVERS.default;
                 const isOwned = ownedCourseIds.has(course.id);
                 return (
                   <div key={course.id} className="relative">
                     {isOwned ? (
-                      <div className="group glass rounded-2xl overflow-hidden flex flex-col cursor-not-allowed opacity-80 h-full border-accent-500/30">
+                      <div className="group neu-raised rounded-3xl overflow-hidden flex flex-col cursor-not-allowed opacity-80 h-full">
                         <div
                           className="h-32 relative bg-gradient-to-br bg-theme-secondary"
                           style={{ background: course.thumbnailUrl ? 'none' : cover.gradient }}
@@ -293,14 +302,14 @@ export function StudentDashboard() {
                     ) : (
                       <a
                         href={`#/course/${course.id}`}
-                        className="group glass rounded-2xl overflow-hidden flex flex-col hover:border-white/[0.12] transition-all hover:-translate-y-0.5 cursor-pointer h-full"
+                        className="group neu-raised lift-card rounded-3xl overflow-hidden flex flex-col cursor-pointer h-full focus:outline-none focus-visible:ring-4 focus-visible:ring-accent-400/40"
                       >
                         <div
-                          className="h-32 relative bg-gradient-to-br bg-theme-secondary"
+                          className="h-32 relative overflow-hidden bg-gradient-to-br bg-theme-secondary"
                           style={{ background: course.thumbnailUrl ? 'none' : cover.gradient }}
                         >
                           {course.thumbnailUrl && (
-                            <img src={course.thumbnailUrl} alt={course.title} className="w-full h-full object-cover absolute inset-0" />
+                            <img src={course.thumbnailUrl} alt={course.title} className="w-full h-full object-cover absolute inset-0 transition-transform duration-700 ease-out group-hover:scale-105" />
                           )}
                           <div className="absolute inset-0 bg-theme-bg/20" />
                           <div className="absolute top-2 right-2 flex flex-col gap-2 items-end">
@@ -315,7 +324,7 @@ export function StudentDashboard() {
                           </div>
                         </div>
                         <div className="p-5 flex-1 flex flex-col">
-                          <p className="font-display font-bold text-theme-text text-lg leading-snug group-hover:text-accent-200 transition-colors">
+                          <p className="font-display font-bold text-theme-text text-lg leading-snug group-hover:text-accent-700 dark:group-hover:text-accent-200 transition-colors">
                             {course.title}
                           </p>
                           <div className="mt-1 flex -space-x-2">
@@ -366,13 +375,15 @@ function StatCard({
   loading?: boolean;
 }) {
   return (
-    <div className="glass rounded-2xl p-4 flex items-center gap-3">
-      <div className={`w-10 h-10 shrink-0 rounded-xl ${bg} flex items-center justify-center ${color}`}>
-        {icon}
+    <div className="group neu-raised lift-card rounded-3xl p-4 sm:p-5 flex items-center gap-3 sm:gap-4">
+      <div className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-2xl neu-inset flex items-center justify-center">
+        <span className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl ${bg} flex items-center justify-center ${color} transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110`}>
+          {icon}
+        </span>
       </div>
       <div className="min-w-0">
-        <p className="text-xl sm:text-2xl font-bold text-theme-text leading-tight">
-          {loading ? <Skeleton className="h-7 w-16" /> : typeof value === 'number' ? value.toLocaleString() : value}
+        <p className="text-xl sm:text-2xl font-bold text-theme-text leading-tight tabular-nums">
+          {loading ? <Skeleton className="h-7 w-16" /> : typeof value === 'number' ? <CountUp value={value} /> : value}
         </p>
         <p className="text-[11px] sm:text-xs text-theme-muted uppercase tracking-wide truncate">{label}</p>
       </div>
@@ -380,3 +391,15 @@ function StatCard({
   );
 }
 
+/** Number that counts up when the dashboard loads. */
+function CountUp({ value }: { value: number }) {
+  return <>{useCountUp(value).toLocaleString()}</>;
+}
+
+/** "Good morning / afternoon / evening" by the student's local time. */
+function greetingKey() {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 12) return 'dashboard.goodMorning';
+  if (h >= 12 && h < 17) return 'dashboard.goodAfternoon';
+  return 'dashboard.goodEvening';
+}

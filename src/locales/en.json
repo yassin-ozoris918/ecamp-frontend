@@ -222,7 +222,12 @@
     "enterProgramName": "Enter Program Name",
     "optionalFacultyName": "Enter Faculty Name (Optional)",
     "optionalDepartmentName": "Enter Department Name (Optional)",
-    "optionalProgramName": "Enter Program Name (Optional)"
+    "optionalProgramName": "Enter Program Name (Optional)",
+    "forgotPassword": "Forgot password?",
+    "forgotPasswordWhatsapp": "Hi E.Camp support, I forgot my password.\nMy account email: {{email}}",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "reachUs": "or reach us on"
   },
   "maintenance": {
     "title": "The Platform Is Temporarily Unavailable",
@@ -266,7 +271,10 @@
     "endingSoonDesc": "Finish these before their timer runs out.",
     "courseEndsSoon": "Full access to {{course}} ends soon",
     "lecturesCount_one": "{{count}} lecture",
-    "lecturesCount_other": "{{count}} lectures"
+    "lecturesCount_other": "{{count}} lectures",
+    "goodMorning": "Good morning,",
+    "goodAfternoon": "Good afternoon,",
+    "goodEvening": "Good evening,"
   },
   "playlist": {
     "playlist": "Lecture Playlist",
@@ -673,7 +681,14 @@
     "socialMediaDesc": "Follow us for the latest news, updates, and community events.",
     "callNow": "Call Now",
     "chatWhatsApp": "Chat on WhatsApp",
-    "followUs": "Follow Us"
+    "followUs": "Follow Us",
+    "badge": "We're here for you",
+    "copyNumber": "Copy number",
+    "copied": "Number copied",
+    "tip": "Tip: send the email of your E.Camp account with your message, so we can help you faster.",
+    "facebookCaption": "Join the students' community group",
+    "youtubeCaption": "Explanations, tips and updates",
+    "instagramCaption": "News and behind the scenes"
   },
   "instructors": {
     "title": "Meet Our Experts",
@@ -1340,5 +1355,9 @@
         "generic": "Couldn't link the video: {{detail}}"
       }
     }
+  },
+  "social": {
+    "whatsappSupport": "WhatsApp support",
+    "whatsappHello": "Hi E.Camp, I need some help."
   }
 }

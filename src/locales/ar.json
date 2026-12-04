@@ -222,7 +222,12 @@
     "enterProgramName": "أدخل اسم البرنامج",
     "optionalFacultyName": "أدخل اسم الكلية (اختياري)",
     "optionalDepartmentName": "أدخل اسم القسم (اختياري)",
-    "optionalProgramName": "أدخل اسم البرنامج (اختياري)"
+    "optionalProgramName": "أدخل اسم البرنامج (اختياري)",
+    "forgotPassword": "نسيت كلمة المرور؟",
+    "forgotPasswordWhatsapp": "أهلًا دعم E.Camp، نسيت كلمة المرور بتاعتي.\nإيميل حسابي: {{email}}",
+    "showPassword": "اظهر كلمة المرور",
+    "hidePassword": "اخفي كلمة المرور",
+    "reachUs": "أو كلّمنا على"
   },
   "profile": {
     "title": "الملف الشخصي",
@@ -308,7 +313,10 @@
     "lecturesCount_two": "محاضرتان",
     "lecturesCount_few": "{{count}} محاضرات",
     "lecturesCount_many": "{{count}} محاضرة",
-    "lecturesCount_other": "{{count}} محاضرة"
+    "lecturesCount_other": "{{count}} محاضرة",
+    "goodMorning": "صباح الخير،",
+    "goodAfternoon": "نهارك سعيد،",
+    "goodEvening": "مساء الخير،"
   },
   "playlist": {
     "playlist": "قائمة المحاضرة",
@@ -704,7 +712,14 @@
     "socialMediaDesc": "تابعنا للحصول على أحدث الأخبار، التحديثات، والفعاليات.",
     "callNow": "اتصل الآن",
     "chatWhatsApp": "تواصل عبر واتساب",
-    "followUs": "تابعنا"
+    "followUs": "تابعنا",
+    "badge": "إحنا معاك",
+    "copyNumber": "انسخ الرقم",
+    "copied": "اتنسخ الرقم",
+    "tip": "نصيحة: ابعت إيميل حسابك على E.Camp مع رسالتك، علشان نقدر نساعدك أسرع.",
+    "facebookCaption": "انضم لجروب الطلبة",
+    "youtubeCaption": "شروحات ونصايح وتحديثات",
+    "instagramCaption": "أخبار وكواليس E.Camp"
   },
   "instructors": {
     "title": "نخبة المحاضرين والخبراء",
@@ -1454,5 +1469,9 @@
         "generic": "مقدرناش نربط الفيديو: {{detail}}"
       }
     }
+  },
+  "social": {
+    "whatsappSupport": "الدعم على واتساب",
+    "whatsappHello": "أهلًا E.Camp، محتاج مساعدة."
   }
 }

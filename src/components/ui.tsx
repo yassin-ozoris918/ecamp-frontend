@@ -31,7 +31,7 @@ export const ProgressBar = memo(function ProgressBar({
   return (
     <div className={`h-2 w-full rounded-full bg-theme-card overflow-hidden ${className}`}>
       <div
-        className={`h-full rounded-full ${colors[variant]} transition-all duration-500`}
+        className={`h-full rounded-full ${colors[variant]} transition-all duration-500 animate-grow-x`}
         style={{ width: `${pct}%` }}
       />
     </div>

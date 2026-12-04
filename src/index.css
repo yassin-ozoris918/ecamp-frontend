@@ -23,6 +23,26 @@
     --color-theme-card: rgba(255, 255, 255, 0.04);
   }
 
+  /* Soft 3D ("neumorphic") surfaces in E.Camp colors: a navy-tinted shadow below-right and a
+     highlight above-left, so cards look pressed out of the page and fields look pressed in. */
+  :root {
+    --neu-bg: #e8eef8;
+    --neu-surface: #eef3fb;
+    --neu-inset: #e4ebf6;
+    --neu-dark: rgba(18, 41, 143, 0.15);
+    --neu-light: rgba(255, 255, 255, 0.95);
+    --neu-edge: rgba(255, 255, 255, 0.7);
+  }
+
+  .dark {
+    --neu-bg: #0a1020;
+    --neu-surface: #10182d;
+    --neu-inset: #0b1224;
+    --neu-dark: rgba(0, 0, 0, 0.55);
+    --neu-light: rgba(84, 110, 190, 0.13);
+    --neu-edge: rgba(255, 255, 255, 0.05);
+  }
+
   html {
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -104,6 +124,179 @@
 
   .skeleton {
     @apply animate-pulse rounded-xl bg-theme-card;
+  }
+
+  /* ── Soft 3D building blocks ─────────────────────────────────────────────── */
+  .neu-raised {
+    background: var(--neu-surface);
+    border: 1px solid var(--neu-edge);
+    box-shadow: 8px 8px 18px var(--neu-dark), -8px -8px 18px var(--neu-light);
+  }
+
+  .neu-raised-sm {
+    background: var(--neu-surface);
+    border: 1px solid var(--neu-edge);
+    box-shadow: 4px 4px 10px var(--neu-dark), -4px -4px 10px var(--neu-light);
+  }
+
+  .neu-inset {
+    background: var(--neu-inset);
+    box-shadow: inset 4px 4px 9px var(--neu-dark), inset -4px -4px 9px var(--neu-light);
+  }
+
+  /* Field pressed into the card; the leading icon (a sibling after it) turns cyan on focus. */
+  .neu-field {
+    @apply w-full rounded-2xl border border-transparent py-3.5 text-sm text-theme-text
+      placeholder:text-theme-muted focus:outline-none disabled:opacity-60;
+    /* Both sides padded: inputs use dir="auto", so "start" can flip with what the student types. */
+    padding-inline: 2.75rem;
+    background: var(--neu-inset);
+    box-shadow: inset 4px 4px 9px var(--neu-dark), inset -4px -4px 9px var(--neu-light);
+    transition: box-shadow 0.25s ease, border-color 0.25s ease, background-color 0.25s ease;
+  }
+
+  .neu-field:focus {
+    border-color: rgba(28, 192, 208, 0.55);
+    box-shadow: inset 2px 2px 5px var(--neu-dark), inset -2px -2px 5px var(--neu-light),
+      0 0 0 4px rgba(28, 192, 208, 0.16);
+  }
+
+  select.neu-field {
+    @apply appearance-none cursor-pointer;
+  }
+
+  .neu-field-noicon {
+    padding-inline-start: 1rem;
+  }
+
+  /* Inside the sign-in card: quieter labels, and fields from shared components
+     (AcademicDropdowns uses .input) get the same pressed-in look. */
+  .auth-card .label {
+    @apply mb-2 ps-1 text-[11px] font-bold tracking-wider text-theme-muted;
+  }
+
+  .auth-card .input {
+    @apply rounded-2xl border-transparent py-3.5;
+    background: var(--neu-inset);
+    box-shadow: inset 4px 4px 9px var(--neu-dark), inset -4px -4px 9px var(--neu-light);
+  }
+
+  .auth-card .input:focus {
+    --tw-ring-shadow: 0 0 #0000;
+    border-color: rgba(28, 192, 208, 0.55);
+    box-shadow: inset 2px 2px 5px var(--neu-dark), inset -2px -2px 5px var(--neu-light),
+      0 0 0 4px rgba(28, 192, 208, 0.16);
+  }
+
+  .neu-field-icon {
+    @apply pointer-events-none absolute top-1/2 -translate-y-1/2 start-4 w-[18px] h-[18px] text-theme-muted transition-colors duration-200;
+  }
+
+  .neu-field:focus ~ .neu-field-icon {
+    @apply text-accent-500;
+  }
+
+  /* Raised pill button in the brand gradient (cyan → teal), pressed in when clicked. */
+  .neu-btn-primary {
+    @apply relative inline-flex w-full items-center justify-center gap-2 overflow-hidden rounded-full px-6 py-3.5
+      text-sm font-bold tracking-wide text-white disabled:cursor-not-allowed disabled:opacity-70
+      focus:outline-none focus-visible:ring-4 focus-visible:ring-accent-400/40;
+    background: linear-gradient(135deg, #22d3ee 0%, #1cc0d0 45%, #0e7490 100%);
+    box-shadow: 6px 6px 14px var(--neu-dark), -6px -6px 14px var(--neu-light),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 24px -10px rgba(28, 192, 208, 0.7);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.2s ease;
+  }
+
+  .neu-btn-primary:hover:not(:disabled) {
+    transform: translateY(-2px);
+    filter: saturate(1.1) brightness(1.04);
+    box-shadow: 8px 10px 20px var(--neu-dark), -6px -6px 14px var(--neu-light),
+      inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 16px 30px -12px rgba(28, 192, 208, 0.8);
+  }
+
+  .neu-btn-primary:active:not(:disabled) {
+    transform: translateY(1px) scale(0.99);
+    box-shadow: inset 3px 3px 8px rgba(8, 51, 68, 0.45), inset -2px -2px 6px rgba(255, 255, 255, 0.2);
+  }
+
+  /* WhatsApp-green variant of the raised pill. */
+  .neu-btn-whatsapp {
+    background: linear-gradient(135deg, #3ee688 0%, #25d366 45%, #128c7e 100%);
+    box-shadow: 6px 6px 14px var(--neu-dark), -6px -6px 14px var(--neu-light),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 24px -10px rgba(37, 211, 102, 0.7);
+  }
+
+  .neu-btn-whatsapp:hover:not(:disabled) {
+    box-shadow: 8px 10px 20px var(--neu-dark), -6px -6px 14px var(--neu-light),
+      inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 16px 30px -12px rgba(37, 211, 102, 0.8);
+  }
+
+  .neu-btn-whatsapp:active:not(:disabled) {
+    box-shadow: inset 3px 3px 8px rgba(7, 70, 60, 0.45), inset -2px -2px 6px rgba(255, 255, 255, 0.2);
+  }
+
+  /* Light sweep across the button on hover. */
+  .neu-btn-primary::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+    transform: translateX(-120%);
+    transition: transform 0.7s ease;
+    pointer-events: none;
+  }
+
+  .neu-btn-primary:hover:not(:disabled)::after {
+    transform: translateX(120%);
+  }
+
+  /* Neutral raised button (secondary actions, round social buttons). */
+  .neu-btn {
+    @apply inline-flex items-center justify-center gap-2 font-semibold text-theme-text
+      focus:outline-none focus-visible:ring-4 focus-visible:ring-accent-400/40;
+    background: var(--neu-surface);
+    border: 1px solid var(--neu-edge);
+    box-shadow: 5px 5px 12px var(--neu-dark), -5px -5px 12px var(--neu-light);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, color 0.2s ease;
+  }
+
+  .neu-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 7px 8px 16px var(--neu-dark), -6px -6px 14px var(--neu-light);
+  }
+
+  .neu-btn:active {
+    transform: translateY(1px);
+    box-shadow: inset 4px 4px 9px var(--neu-dark), inset -4px -4px 9px var(--neu-light);
+  }
+
+  /* Card that lifts a little on hover (dashboard, contact). */
+  .lift-card {
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease, border-color 0.3s ease;
+  }
+
+  .lift-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 10px 14px 28px var(--neu-dark), -6px -6px 16px var(--neu-light);
+  }
+
+  /* Skeleton with a moving sheen instead of a plain pulse. */
+  .skeleton-sheen {
+    @apply relative overflow-hidden rounded-xl;
+    background: var(--neu-inset);
+  }
+
+  .skeleton-sheen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+    transform: translateX(-100%);
+    animation: sheen 1.4s ease-in-out infinite;
+  }
+
+  .dark .skeleton-sheen::after {
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06), transparent);
   }
 
   .scrollbar-thin {
@@ -196,6 +389,162 @@
     100% {
       background-position: -200% 0;
     }
+  }
+
+  @keyframes sheen {
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  /* ── Sign-in card: tips forward out of the page ── */
+  .animate-card-in {
+    animation: card-in 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+    transform-origin: 50% 0%;
+  }
+
+  @keyframes card-in {
+    from {
+      opacity: 0;
+      transform: perspective(1200px) rotateX(10deg) translateY(28px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: perspective(1200px) rotateX(0) translateY(0) scale(1);
+    }
+  }
+
+  /* Children rise in one after another. Uses the separate `translate` property so a
+     card's own hover `transform` (e.g. .lift-card) still works after the entrance. */
+  .stagger > * {
+    animation: rise-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      translate: 0 12px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+  .stagger > *:nth-child(1) { animation-delay: 60ms; }
+  .stagger > *:nth-child(2) { animation-delay: 120ms; }
+  .stagger > *:nth-child(3) { animation-delay: 180ms; }
+  .stagger > *:nth-child(4) { animation-delay: 240ms; }
+  .stagger > *:nth-child(5) { animation-delay: 300ms; }
+  .stagger > *:nth-child(6) { animation-delay: 360ms; }
+  .stagger > *:nth-child(7) { animation-delay: 420ms; }
+  .stagger > *:nth-child(n + 8) { animation-delay: 480ms; }
+
+  /* Content swap when switching Sign in ↔ Create account. */
+  .animate-swap-in {
+    animation: swap-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes swap-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.985);
+      filter: blur(2px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+      filter: none;
+    }
+  }
+
+  /* Small shake when a new error appears. */
+  .animate-shake {
+    animation: shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+
+  @keyframes shake {
+    10%, 90% { transform: translateX(-1px); }
+    20%, 80% { transform: translateX(2px); }
+    30%, 50%, 70% { transform: translateX(-4px); }
+    40%, 60% { transform: translateX(4px); }
+  }
+
+  /* Slow float for decorative shapes and the brand banner. */
+  .animate-float {
+    animation: float 7s ease-in-out infinite;
+  }
+  .animate-float-slow {
+    animation: float 11s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-14px); }
+  }
+
+  .animate-pulse-slow {
+    animation: pulse-slow 6s ease-in-out infinite;
+  }
+
+  @keyframes pulse-slow {
+    0%, 100% { opacity: 0.7; }
+    50% { opacity: 1; }
+  }
+
+  /* Progress fills grow from the start edge when they appear. */
+  .animate-grow-x {
+    transform-origin: left center;
+    animation: grow-x 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  [dir='rtl'] .animate-grow-x {
+    transform-origin: right center;
+  }
+
+  @keyframes grow-x {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+
+  /* Soft ring that keeps pinging out (e.g. "online" dots). */
+  .animate-ping-soft {
+    animation: ping-soft 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  @keyframes ping-soft {
+    0% { transform: scale(1); opacity: 0.55; }
+    80%, 100% { transform: scale(2.2); opacity: 0; }
+  }
+}
+
+/* Motion is decoration here: switch it all off for people who ask for less. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-card-in,
+  .stagger > *,
+  .animate-swap-in,
+  .animate-float,
+  .animate-float-slow,
+  .animate-pulse-slow,
+  .animate-grow-x,
+  .animate-ping-soft,
+  .animate-shake,
+  .animate-fade-up,
+  .animate-scale-in,
+  .skeleton-sheen::after {
+    animation: none !important;
+  }
+
+  .neu-btn-primary,
+  .neu-btn,
+  .lift-card,
+  .neu-field,
+  .neu-btn-primary::after {
+    transition: none !important;
+  }
+
+  .neu-btn-primary:hover:not(:disabled),
+  .neu-btn:hover,
+  .lift-card:hover {
+    transform: none !important;
   }
 }
 
