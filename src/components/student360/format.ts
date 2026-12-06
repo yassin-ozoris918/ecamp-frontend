@@ -76,3 +76,21 @@ export function formatAcademicProfile(p: any): string {
   const prog = p.academicProgram?.nameEn || p.academicProgram?.nameAr || p.otherProgramName || '';
   return ['University', uni, fac, dep, prog].filter(Boolean).join(' • ');
 }
+
+/**
+ * Removing a student's access (course or lecture) sets its end date to 1 Jan 1970. Such a date means
+ * "removed by an admin", not "expired 57 years ago".
+ */
+export function isRemovedDate(val?: string | Date | null): boolean {
+  if (!val) return false;
+  const t = new Date(val).getTime();
+  return Number.isFinite(t) && t < Date.UTC(1971, 0, 1);
+}
+
+/** "Expires in 3 days" / "Expired 2 days ago" / "Removed by an admin", for an access end date. */
+export function accessEnd(val: string | Date | null | undefined, isExpired: boolean, style: 'relative' | 'short' = 'relative', lower = false): string {
+  if (isRemovedDate(val)) return lower ? 'removed by an admin' : 'Removed by an admin';
+  const word = isExpired ? 'Expired' : 'Expires';
+  const date = style === 'short' ? formatShort(val) : formatRelative(val);
+  return `${lower ? word.toLowerCase() : word} ${date}`;
+}

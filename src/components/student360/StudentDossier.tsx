@@ -43,7 +43,7 @@ import { ConfirmDialog, useConfirm } from '../../hooks/useConfirm';
 import { QuizAttemptReviewModal } from '../QuizAttemptReviewModal';
 import { useTranslation } from 'react-i18next';
 import { DeviceLabel, OutcomeBadge, RiskBadge, useReasonText } from '../admin/AdminDevices';
-import { formatAcademicProfile, formatDateTime, formatDuration, formatRelative, formatShort } from './format';
+import { accessEnd, formatAcademicProfile, formatDateTime, formatDuration, formatRelative, formatShort, isRemovedDate } from './format';
 
 export type DossierTab = 'overview' | 'courses' | 'assessments' | 'access' | 'devices' | 'timeline';
 
@@ -340,6 +340,7 @@ export function StudentDossier({ studentId, tab, onTabChange, onClose, onAccount
             onOpenCourse={openCourse}
             onGrantViews={setGrantViewsFor}
             onExtend={setExtendFor}
+            onGiveAccess={() => setGrantAccessOpen(true)}
             onActivate={() => actions.toggleActive(true)}
             onResetQuiz={actions.resetQuiz}
             onGoTo={onTabChange}
@@ -428,6 +429,7 @@ function OverviewTab({
   onOpenCourse,
   onGrantViews,
   onExtend,
+  onGiveAccess,
   onActivate,
   onResetQuiz,
   onGoTo,
@@ -441,6 +443,7 @@ function OverviewTab({
   onOpenCourse: (id: string) => void;
   onGrantViews: (v: any) => void;
   onExtend: (l: any) => void;
+  onGiveAccess: () => void;
   onActivate: () => void;
   onResetQuiz: (quizId: string, title: string) => void;
   onGoTo: (t: DossierTab) => void;
@@ -474,7 +477,21 @@ function OverviewTab({
           });
         }
       }
-      if (l.isExpired && l.hasLectureAccess) {
+      // A course removed by an admin is listed once, below, not again for each of its lectures.
+      const removedWithCourse = isRemovedDate(l.expiresAt) && c.hasDirectCourseAccess && isRemovedDate(c.expiresAt);
+      if (l.isExpired && l.hasLectureAccess && isRemovedDate(l.expiresAt) && !removedWithCourse) {
+        todo.push({
+          key: `rem-${l.lectureId}`,
+          tone: 'warning',
+          icon: <XCircle className="w-4 h-4" />,
+          text: (
+            <>
+              Access to <strong className="text-theme-text">{l.lectureTitle}</strong> was removed by an admin <span className="text-theme-muted">({c.courseTitle})</span>
+            </>
+          ),
+          action: { label: 'Give back', onClick: () => onExtend(l) },
+        });
+      } else if (l.isExpired && l.hasLectureAccess && !removedWithCourse) {
         todo.push({
           key: `exp-${l.lectureId}`,
           tone: 'warning',
@@ -488,7 +505,19 @@ function OverviewTab({
         });
       }
     }
-    if (c.hasDirectCourseAccess && c.isExpired) {
+    if (c.hasDirectCourseAccess && c.isExpired && isRemovedDate(c.expiresAt)) {
+      todo.push({
+        key: `crem-${c.courseId}`,
+        tone: 'warning',
+        icon: <XCircle className="w-4 h-4" />,
+        text: (
+          <>
+            Full access to <strong className="text-theme-text">{c.courseTitle}</strong> was removed by an admin
+          </>
+        ),
+        action: { label: 'Give access', onClick: onGiveAccess },
+      });
+    } else if (c.hasDirectCourseAccess && c.isExpired) {
       todo.push({
         key: `cexp-${c.courseId}`,
         tone: 'warning',
@@ -794,7 +823,7 @@ function CoursesTab({
                       </div>
                       <p className="text-xs text-theme-muted mt-0.5">
                         {course.unlockedAt ? `Unlocked ${formatShort(course.unlockedAt)}` : 'Lecture-by-lecture access'}
-                        {course.hasDirectCourseAccess && (course.expiresAt ? ` · ${course.isExpired ? 'Expired' : 'Expires'} ${formatShort(course.expiresAt)}` : ' · No expiry')}
+                        {course.hasDirectCourseAccess && (course.expiresAt ? ` · ${accessEnd(course.expiresAt, course.isExpired, 'short')}` : ' · No expiry')}
                         {course.codesUsed?.length > 0 && (
                           <span title={course.codesUsed.map((c: any) => c.code).join(', ')}>
                             {' '}
@@ -897,7 +926,7 @@ function LectureRow({
   const accessLine = [
     lec.accessSource === 'LECTURE' ? 'Own access' : lec.accessSource === 'COURSE' ? 'Via course' : lec.accessSource === 'FREE' ? 'Free' : null,
     lec.activatedAt ? `Started ${formatShort(lec.activatedAt)}` : lec.unlockedAt ? `Unlocked ${formatShort(lec.unlockedAt)}` : null,
-    lec.expiresAt ? `${lec.isExpired ? 'Expired' : 'Expires'} ${formatRelative(lec.expiresAt)}` : lec.isUnlocked ? 'No expiry' : null,
+    lec.expiresAt ? accessEnd(lec.expiresAt, lec.isExpired) : lec.isUnlocked ? 'No expiry' : null,
     lec.maxViews !== null && lec.maxViews !== undefined ? `${lec.maxViews} views per video` : null,
     lec.codesUsed?.length ? (lec.codesUsed.length === 1 ? `Code ${lec.codesUsed[0].code}` : `${lec.codesUsed.length} codes`) : null,
   ].filter(Boolean);
@@ -1228,7 +1257,7 @@ function AccessTab({ courses, codes, onGrant, onExtend, actions }: { courses: an
                   <p className="text-xs text-theme-muted">
                     Whole course
                     {c.unlockedAt ? ` · since ${formatShort(c.unlockedAt)}` : ''}
-                    {c.expiresAt ? ` · ${c.isExpired ? 'expired' : 'expires'} ${formatShort(c.expiresAt)}` : ' · no expiry'}
+                    {c.expiresAt ? ` · ${accessEnd(c.expiresAt, c.isExpired, 'short', true)}` : ' · no expiry'}
                   </p>
                 </div>
                 <CourseAccessBadge course={c} />
@@ -1263,10 +1292,10 @@ function AccessTab({ courses, codes, onGrant, onExtend, actions }: { courses: an
                   <p className="text-xs text-theme-muted truncate">
                     {l.courseTitle}
                     {l.chapterTitle ? ` · ${l.chapterTitle}` : ''}
-                    {l.expiresAt ? ` · ${l.isExpired ? 'expired' : 'expires'} ${formatRelative(l.expiresAt)}` : ' · no expiry'}
+                    {l.expiresAt ? ` · ${accessEnd(l.expiresAt, l.isExpired, 'relative', true)}` : ' · no expiry'}
                   </p>
                 </div>
-                <Badge variant={l.isExpired ? 'error' : 'accent'}>{l.isExpired ? 'Expired' : 'Lecture'}</Badge>
+                <Badge variant={l.isExpired ? 'error' : 'accent'}>{isRemovedDate(l.expiresAt) ? 'Removed' : l.isExpired ? 'Expired' : 'Lecture'}</Badge>
                 {l.expiresAt && (
                   <Button size="sm" variant="ghost" icon={<TimerReset className="w-3.5 h-3.5" />} onClick={() => onExtend(l)}>
                     Extend
@@ -1657,12 +1686,12 @@ function ExtendAccessModal({ lecture, onClose, onSubmit }: { lecture: any | null
         </div>
         <div className="rounded-xl bg-theme-card p-3 text-sm space-y-1">
           <p className="text-theme-muted">
-            Now: <span className="text-theme-text">{current ? `${lecture.isExpired ? 'expired' : 'expires'} ${formatShort(current)}` : 'no expiry'}</span>
+            Now: <span className="text-theme-text">{current ? accessEnd(current, lecture.isExpired, 'short', true) : 'no expiry'}</span>
           </p>
           <p className="text-theme-muted">
             After: <span className="text-theme-text font-semibold">{after ? `expires ${formatShort(after)}` : '—'}</span>
           </p>
-          {lecture.isExpired && <p className="text-xs text-theme-muted">Already expired, so the extension counts from today.</p>}
+          {lecture.isExpired && <p className="text-xs text-theme-muted">{isRemovedDate(current) ? 'Access was removed, so it comes back from today for these days.' : 'Already expired, so the extension counts from today.'}</p>}
         </div>
       </div>
     </Modal>
@@ -1934,7 +1963,7 @@ function Table({ head, children }: { head: string[]; children: ReactNode }) {
 function CourseAccessBadge({ course }: { course: any }) {
   if (course.isFree) return <Badge variant="success">Free</Badge>;
   if (course.hasDirectCourseAccess && !(course.isExpired && course.hasHandoutsAccess)) {
-    return <Badge variant={course.isExpired ? 'error' : 'accent'}>{course.isExpired ? 'Full access expired' : 'Full access'}</Badge>;
+    return <Badge variant={course.isExpired ? 'error' : 'accent'}>{isRemovedDate(course.expiresAt) ? 'Full access removed' : course.isExpired ? 'Full access expired' : 'Full access'}</Badge>;
   }
   if (course.hasHandoutsAccess) return <Badge variant="info">Handouts only</Badge>;
   return <Badge>Per lecture</Badge>;
