@@ -37,7 +37,10 @@ interface StudentFile {
   title: string;
   type: string;
   course: { id: string; title: string; type?: string };
-  lecture: { id: string; title: string; orderIndex?: number; locked?: boolean };
+  /** Null for a file added to a whole chapter or course (see scope). */
+  lecture: { id: string; title: string; orderIndex?: number; locked?: boolean } | null;
+  /** Set for a file added to a whole chapter or a whole course rather than to one lecture. */
+  scope?: 'CHAPTER' | 'COURSE';
   chapter: { id: string; title: string; orderIndex: number } | null;
   accessStatus: 'LOCKED' | 'UNLOCKED';
   accessSource: string | null;
@@ -121,7 +124,7 @@ export function FilesTab({ hideHeader = false }: { hideHeader?: boolean }) {
 
   const { data: files, isLoading, error } = useQuery({
     queryKey: ['student_files'],
-    queryFn: async () => (await api.get('/attachments/student/files')).data as StudentFile[],
+    queryFn: async () => (await api.get('/attachments/student/files?include=groups')).data as StudentFile[],
     enabled: !!profile,
   });
 
@@ -137,12 +140,15 @@ export function FilesTab({ hideHeader = false }: { hideHeader?: boolean }) {
       (f) =>
         (!courseFilter || f.course.id === courseFilter) &&
         (status === 'ALL' || f.accessStatus === status) &&
-        (!q || f.title.toLowerCase().includes(q) || f.lecture.title.toLowerCase().includes(q) || (f.chapter?.title ?? '').toLowerCase().includes(q)),
+        (!q || f.title.toLowerCase().includes(q) || (f.lecture?.title ?? '').toLowerCase().includes(q) || (f.chapter?.title ?? '').toLowerCase().includes(q)),
     );
   }, [all, courseFilter, status, search]);
 
   // Course → chapter → lecture → files, in course order.
-  const groups = useMemo(() => buildGroups(visible, all, courses ?? []), [visible, all, courses]);
+  const groups = useMemo(
+    () => buildGroups(visible, all, courses ?? [], { chapter: t('files.chapterFiles'), course: t('files.courseFiles') }),
+    [visible, all, courses, t],
+  );
 
   // Courses that have files, for the code panel's course picker.
   const fileCourses = useMemo(() => {
@@ -178,7 +184,8 @@ export function FilesTab({ hideHeader = false }: { hideHeader?: boolean }) {
     );
   }
 
-  const lockedInCourse = (courseId: string) => all.filter((f) => f.course.id === courseId && f.accessStatus === 'LOCKED');
+  // Files a single-file code can be spent on (chapter and course files open another way).
+  const lockedInCourse = (courseId: string) => all.filter((f) => f.course.id === courseId && f.accessStatus === 'LOCKED' && !f.scope);
 
   return (
     <div className={`space-y-6 animate-fade-up ${hideHeader ? '' : 'pb-20 max-w-5xl mx-auto'}`}>
@@ -293,7 +300,7 @@ export function FilesTab({ hideHeader = false }: { hideHeader?: boolean }) {
                   <div className="p-2 sm:p-3 space-y-3">
                     {g.chapters.map((ch) => (
                       <div key={ch.key}>
-                        {(g.chapters.length > 1 || ch.title) && (
+                        {ch.key !== '__course' && (g.chapters.length > 1 || ch.title) && (
                           <p className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-theme-muted">
                             {ch.title ?? t('files.otherFiles')}
                           </p>
@@ -324,6 +331,7 @@ export function FilesTab({ hideHeader = false }: { hideHeader?: boolean }) {
                                     onToggle={() => setOpenRow(openRow === f.id ? null : f.id)}
                                     onOpen={handleOpen}
                                     lockedFiles={lockedInCourse}
+                                    onUseCoursePanel={() => focusPanel(g.course.id)}
                                   />
                                 ))}
                               </ul>
@@ -508,7 +516,7 @@ function Outcome({
                     <TypeIcon type={f.type} small />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm text-theme-text truncate">{f.title}</span>
-                      <span className="block text-[11px] text-theme-muted truncate">{f.lecture.title}</span>
+                      <span className="block text-[11px] text-theme-muted truncate">{f.lecture?.title}</span>
                     </span>
                   </label>
                 </li>
@@ -562,12 +570,14 @@ function FileRow({
   onToggle,
   onOpen,
   lockedFiles,
+  onUseCoursePanel,
 }: {
   file: StudentFile;
   open: boolean;
   onToggle: () => void;
   onOpen: (id: string, title: string, download?: boolean) => void;
   lockedFiles: (courseId: string) => StudentFile[];
+  onUseCoursePanel: () => void;
 }) {
   const { t } = useTranslation();
   const box = useCodeBox();
@@ -582,6 +592,11 @@ function FileRow({
           <p className="text-sm font-medium text-theme-text truncate" title={file.title}>
             {file.title}
           </p>
+          {file.scope && !unlocked && (
+            <p className="text-[11px] text-theme-muted">
+              {t(file.scope === 'CHAPTER' ? 'files.groupLockedChapter' : 'files.groupLockedCourse')}
+            </p>
+          )}
           <p className="text-[11px] text-theme-muted flex items-center gap-1.5 flex-wrap">
             <span>{t(`files.type.${file.type}`, file.type)}</span>
             <span aria-hidden>·</span>
@@ -609,6 +624,10 @@ function FileRow({
               </Button>
             )}
           </div>
+        ) : file.scope ? (
+          <Button size="sm" variant="secondary" onClick={onUseCoursePanel} icon={<KeyRound className="w-4 h-4" />}>
+            {t('files.enterCode')}
+          </Button>
         ) : (
           <Button
             size="sm"
@@ -624,7 +643,7 @@ function FileRow({
         )}
       </div>
 
-      {!unlocked && open && (
+      {!unlocked && open && !file.scope && (
         <div className="mt-3 ms-0 sm:ms-12 space-y-2">
           <form
             className="flex flex-col sm:flex-row gap-2"
@@ -640,7 +659,7 @@ function FileRow({
               {t('files.unlockThis')}
             </Button>
           </form>
-          <p className="text-xs text-theme-muted">{file.lecture.locked ? t('files.rowHintLocked') : t('files.rowHint')}</p>
+          <p className="text-xs text-theme-muted">{file.lecture?.locked ? t('files.rowHintLocked') : t('files.rowHint')}</p>
           <Outcome box={box} code={code} courseId={file.course.id} lockedFiles={lockedFiles} compact />
         </div>
       )}
@@ -684,7 +703,18 @@ interface CourseGroup {
   chapters: ChapterGroup[];
 }
 
-function buildGroups(visible: StudentFile[], all: StudentFile[], courses: { id: string; title: string }[]): CourseGroup[] {
+/** Titles of the boxes holding files added to a whole chapter or a whole course. */
+interface GroupLabels {
+  chapter: string;
+  course: string;
+}
+
+function buildGroups(
+  visible: StudentFile[],
+  all: StudentFile[],
+  courses: { id: string; title: string }[],
+  labels: GroupLabels,
+): CourseGroup[] {
   const courseOrder = new Map(courses.map((c, i) => [c.id, i]));
   const byCourse = new Map<string, CourseGroup>();
   for (const f of visible) {
@@ -700,15 +730,22 @@ function buildGroups(visible: StudentFile[], all: StudentFile[], courses: { id: 
       };
       byCourse.set(f.course.id, g);
     }
-    const chKey = f.chapter?.id ?? '__none';
+    // Course files go first, in their own section; chapter files at the top of their chapter.
+    const isCourseFile = f.scope === 'COURSE';
+    const chKey = isCourseFile ? '__course' : f.chapter?.id ?? '__none';
     let ch = g.chapters.find((c) => c.key === chKey);
     if (!ch) {
-      ch = { key: chKey, title: f.chapter?.title ?? null, order: f.chapter?.orderIndex ?? Number.MAX_SAFE_INTEGER, lectures: [] };
+      ch = isCourseFile
+        ? { key: chKey, title: null, order: -1, lectures: [] }
+        : { key: chKey, title: f.chapter?.title ?? null, order: f.chapter?.orderIndex ?? Number.MAX_SAFE_INTEGER, lectures: [] };
       g.chapters.push(ch);
     }
-    let lec = ch.lectures.find((l) => l.id === f.lecture.id);
+    const lecture = f.lecture
+      ? { id: f.lecture.id, title: f.lecture.title, order: f.lecture.orderIndex ?? 0, locked: !!f.lecture.locked }
+      : { id: `__${chKey}`, title: isCourseFile ? labels.course : labels.chapter, order: -1, locked: false };
+    let lec = ch.lectures.find((l) => l.id === lecture.id);
     if (!lec) {
-      lec = { id: f.lecture.id, title: f.lecture.title, order: f.lecture.orderIndex ?? 0, locked: !!f.lecture.locked, files: [] };
+      lec = { ...lecture, files: [] };
       ch.lectures.push(lec);
     }
     lec.files.push(f);

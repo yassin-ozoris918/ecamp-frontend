@@ -12,6 +12,10 @@ import {
   ShieldCheck,
   Gift,
   AlarmClock,
+  Download,
+  Eye,
+  FileText,
+  FolderOpen,
 } from 'lucide-react';
 import { LectureRow, lectureStatus } from './student/LectureRow';
 import { ProgressRing } from './common/ProgressRing';
@@ -25,6 +29,15 @@ import { Modal } from './Modal';
 import { useConfirm, ConfirmDialog } from '../hooks/useConfirm';
 import { codeErrorLine } from '../lib/codeErrors';
 import { useTranslation } from 'react-i18next';
+import { SecureFileViewer } from './SecureFileViewer';
+
+/** A file added to a whole chapter or to the whole course (only sent when the student may open it). */
+interface GroupFile {
+  id: string;
+  title: string;
+  type: string;
+  canDownload: boolean;
+}
 
 export function StudentCourseView({ courseId }: { courseId: string }) {
   const { profile } = useAuth();
@@ -35,7 +48,9 @@ export function StudentCourseView({ courseId }: { courseId: string }) {
   const [access, setAccess] = useState<CourseAccessSummary | null>(null);
   // Chapters the student collapsed (all start open).
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [chapters, setChapters] = useState<(Chapter & { lectures: Lecture[] })[]>([]);
+  const [chapters, setChapters] = useState<(Chapter & { lectures: Lecture[]; files?: GroupFile[] })[]>([]);
+  const [courseFiles, setCourseFiles] = useState<GroupFile[]>([]);
+  const [viewer, setViewer] = useState<{ id: string; title: string } | null>(null);
   const [standaloneLectures, setStandaloneLectures] = useState<Lecture[]>([]);
   const [exams, setExams] = useState<(CourseExamItem & { isPassed?: boolean; attemptsCount?: number; passGrade?: number })[]>([]);
   const [loading, setLoading] = useState(true);
@@ -65,6 +80,7 @@ export function StudentCourseView({ courseId }: { courseId: string }) {
       setChapters(Array.isArray(data?.chapters) ? data.chapters : []);
       setStandaloneLectures(Array.isArray(data?.standaloneLectures) ? data.standaloneLectures : []);
       setExams(Array.isArray(data?.exams) ? data.exams : []);
+      setCourseFiles(Array.isArray(data?.courseFiles) ? data.courseFiles : []);
       setAccess(data?.access ?? null);
     } catch (e: unknown) {
       if (!silent) setError((e as any)?.response?.data?.message || t('courseView.failedLoadSyllabus'));
@@ -78,6 +94,16 @@ export function StudentCourseView({ courseId }: { courseId: string }) {
     const poll = setInterval(() => loadData(true), 20000);
     return () => clearInterval(poll);
   }, [loadData]);
+
+  async function openFile(file: GroupFile, download = false) {
+    try {
+      const res = await api.get(`/attachments/${file.id}/view${download ? '?download=true' : ''}`);
+      if (res.data.viewOnly) setViewer({ id: file.id, title: file.title });
+      else if (res.data.url) window.open(res.data.url, '_blank', 'noopener,noreferrer');
+    } catch (err: unknown) {
+      toast.error((err as any)?.response?.data?.message || t('files.openFailed'));
+    }
+  }
 
   async function handleRedeem(e: React.FormEvent) {
     e.preventDefault();
@@ -304,6 +330,12 @@ export function StudentCourseView({ courseId }: { courseId: string }) {
           </div>
         ) : (
           <div className="space-y-6">
+            {courseFiles.length > 0 && (
+              <div className="glass rounded-2xl overflow-hidden">
+                <GroupFiles label={t('files.courseFiles')} files={courseFiles} onOpen={openFile} />
+              </div>
+            )}
+
             {/* Chapters with lectures */}
             {chapters.map((chapter) => {
               const open = !collapsed.has(chapter.id);
@@ -330,6 +362,7 @@ export function StudentCourseView({ courseId }: { courseId: string }) {
                   </button>
                   {open && (
                     <div className="divide-y divide-theme-border border-t border-theme-border">
+                      {!!chapter.files?.length && <GroupFiles label={t('files.chapterFiles')} files={chapter.files} onOpen={openFile} />}
                       {chapter.lectures.length === 0 ? (
                         <p className="p-4 text-sm text-theme-muted">{t('courseView.noLectures')}</p>
                       ) : (
@@ -470,6 +503,7 @@ export function StudentCourseView({ courseId }: { courseId: string }) {
         )}
       </Modal>
 
+      <SecureFileViewer open={!!viewer} onClose={() => setViewer(null)} title={viewer?.title} attachmentId={viewer?.id} />
       <ConfirmDialog
         open={confirmState.open}
         title={confirmState.title}
@@ -493,6 +527,49 @@ export function StudentCourseView({ courseId }: { courseId: string }) {
           </button>
         </div>
       </Modal>
+    </div>
+  );
+}
+
+/** Files added to a whole chapter or course: a small list above the lectures. */
+function GroupFiles({ label, files, onOpen }: { label: string; files: GroupFile[]; onOpen: (f: GroupFile, download?: boolean) => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="p-3 sm:p-4 bg-accent-500/[0.04]">
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-theme-muted mb-2">
+        <FolderOpen className="w-3.5 h-3.5" />
+        {label}
+      </p>
+      <ul className="space-y-1.5">
+        {files.map((f) => (
+          <li key={f.id} className="flex items-center gap-3 rounded-xl border border-theme-border bg-theme-bg px-3 py-2">
+            <span className="w-8 h-8 rounded-lg bg-accent-500/10 text-accent-700 dark:text-accent-300 flex items-center justify-center shrink-0">
+              <FileText className="w-4 h-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p dir="auto" className="text-sm font-medium text-theme-text truncate" title={f.title}>
+                {f.title}
+              </p>
+              <p className="text-[11px] text-theme-muted">{t(`files.type.${f.type}`, f.type)}</p>
+            </div>
+            <button type="button" onClick={() => onOpen(f)} className="btn-primary !py-1.5 !px-3 text-sm shrink-0">
+              <Eye className="w-4 h-4" />
+              <span className="hidden sm:inline">{t('files.view')}</span>
+            </button>
+            {f.canDownload && (
+              <button
+                type="button"
+                onClick={() => onOpen(f, true)}
+                className="btn-secondary !py-1.5 !px-3 text-sm shrink-0"
+                aria-label={t('files.download')}
+              >
+                <Download className="w-4 h-4" />
+                <span className="hidden sm:inline">{t('files.download')}</span>
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
