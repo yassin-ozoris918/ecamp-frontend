@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,6 +8,11 @@ import { Link } from '../../lib/router';
 import { Badge, Button, EmptyState, Skeleton } from '../ui';
 import { ConfirmDialog, useConfirm } from '../../hooks/useConfirm';
 import { useDeviceName } from '../DeviceBlockedCard';
+import { DeviceReportDialog } from './devices-report/DeviceReportDialog';
+import { SelectBox, SelectionBar, useSelection } from './devices-report/Selection';
+import type { ReportSelection } from './devices-report/types';
+
+type OnExport = (s: ReportSelection) => void;
 
 export interface RiskReason {
   code: string;
@@ -80,6 +85,7 @@ function when(d: string, lang: string) {
 export function AdminDevices() {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'requests' | 'suspicious' | 'activity' | 'watermark'>('requests');
+  const [report, setReport] = useState<ReportSelection | null>(null);
   const overview = useQuery({ queryKey: ['devices', 'overview'], queryFn: async () => (await api.get('/admin/devices/overview')).data });
   const o = overview.data;
 
@@ -135,15 +141,16 @@ export function AdminDevices() {
         ))}
       </div>
 
-      {tab === 'requests' && <Requests />}
-      {tab === 'suspicious' && <Suspicious />}
-      {tab === 'activity' && <Activity />}
-      {tab === 'watermark' && <WatermarkLookup />}
+      {tab === 'requests' && <Requests onExport={setReport} />}
+      {tab === 'suspicious' && <Suspicious onExport={setReport} />}
+      {tab === 'activity' && <Activity onExport={setReport} />}
+      {tab === 'watermark' && <WatermarkLookup onExport={setReport} />}
+      <DeviceReportDialog selection={report} onClose={() => setReport(null)} />
     </div>
   );
 }
 
-function Requests() {
+function Requests({ onExport }: { onExport: OnExport }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const name = useDeviceName();
@@ -162,6 +169,19 @@ function Requests() {
     },
     onError: (e) => toast.error(errMsg(e)),
   });
+
+  const rows = q.data ?? [];
+  const sel = useSelection(useMemo(() => rows.map((r) => r.id as string), [rows]), status);
+  const pickedStudents = new Set(rows.filter((r) => sel.isSelected(r.id)).map((r) => r.student.id)).size;
+  const exportPdf = () =>
+    onExport({
+      section: 'requests',
+      filter: `Status: ${i18n.getFixedT('en')(`devicesAdmin.status.${status}`)}`,
+      studentIds: [],
+      requestIds: sel.selected,
+      attempts: [],
+      itemCount: sel.selected.length,
+    });
 
   const decide = async (r: any, action: 'approve' | 'reject') => {
     const ok = await confirm(
@@ -192,17 +212,24 @@ function Requests() {
       ) : !q.data?.length ? (
         <EmptyState icon={<Inbox className="w-8 h-8" />} title={status === 'PENDING' ? t('devicesAdmin.noRequests') : t('devicesAdmin.nothingHere')} />
       ) : (
+        <>
+        <SelectionBar shown={rows.length} sel={sel} students={pickedStudents} onExport={exportPdf} />
         <ul className="space-y-3">
-          {q.data.map((r) => (
-            <li key={r.id} className="rounded-2xl border border-theme-border bg-theme-card/50 p-4 space-y-3">
+          {rows.map((r) => (
+            <li key={r.id} className={`rounded-2xl border bg-theme-card/50 p-4 space-y-3 ${sel.isSelected(r.id) ? 'border-accent-500/60' : 'border-theme-border'}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex items-start gap-3">
+                  <span className="pt-1">
+                    <SelectBox checked={sel.isSelected(r.id)} onChange={() => sel.toggle(r.id)} label={t('devicesAdmin.report.selectItem', { name: r.student.fullName })} />
+                  </span>
+                  <div className="min-w-0">
                   <Link to={`/admin/student-360/${r.student.id}`} className="font-semibold text-theme-text hover:underline">
                     {r.student.fullName}
                   </Link>
                   <p className="text-xs text-theme-muted" dir="ltr">
                     {[r.student.email, r.student.phoneNumber].filter(Boolean).join(' · ')}
                   </p>
+                  </div>
                 </div>
                 <span className="text-xs text-theme-muted">{when(r.createdAt, i18n.language)}</span>
               </div>
@@ -244,6 +271,7 @@ function Requests() {
             </li>
           ))}
         </ul>
+        </>
       )}
       <ConfirmDialog open={state.open} title={state.title} message={state.message} onConfirm={handleConfirm} onCancel={handleCancel} />
     </div>
@@ -251,7 +279,7 @@ function Requests() {
 }
 
 /** Paste the code seen on a leaked screenshot or recording to find whose account it was. */
-function WatermarkLookup() {
+function WatermarkLookup({ onExport }: { onExport: OnExport }) {
   const { t, i18n } = useTranslation();
   const reasons = useReasonText();
   const [code, setCode] = useState('');
@@ -262,6 +290,10 @@ function WatermarkLookup() {
     enabled: submitted.length === 8,
     queryFn: async () => (await api.get(`/admin/devices/watermark/${submitted}`)).data as any[],
   });
+  const found = submitted && !q.isLoading && !q.isError ? (q.data ?? []) : [];
+  const sel = useSelection(useMemo(() => found.map((s) => s.id as string), [found]), submitted);
+  const exportPdf = () =>
+    onExport({ section: 'watermark', filter: `watermark code ${submitted}`, studentIds: sel.selected, requestIds: [], attempts: [], itemCount: sel.selected.length });
 
   return (
     <div className="space-y-4 max-w-3xl">
@@ -300,9 +332,14 @@ function WatermarkLookup() {
       ) : !q.data?.length ? (
         <EmptyState icon={<Fingerprint className="w-8 h-8" />} title={t('devicesAdmin.watermark.none')} description={t('devicesAdmin.watermark.noneDesc')} />
       ) : (
+        <div className="space-y-2">
+        <SelectionBar shown={found.length} sel={sel} students={sel.selected.length} onExport={exportPdf} />
         <ul className="space-y-2">
           {q.data.map((s) => (
-            <li key={s.id} className="rounded-2xl border border-theme-border bg-theme-card/50 p-4 flex flex-col sm:flex-row sm:items-start gap-3">
+            <li key={s.id} className={`rounded-2xl border bg-theme-card/50 p-4 flex flex-col sm:flex-row sm:items-start gap-3 ${sel.isSelected(s.id) ? 'border-accent-500/60' : 'border-theme-border'}`}>
+              <span className="pt-1">
+                <SelectBox checked={sel.isSelected(s.id)} onChange={() => sel.toggle(s.id)} label={t('devicesAdmin.report.selectItem', { name: s.fullName })} />
+              </span>
               <div className="flex-1 min-w-0 space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-semibold text-theme-text">{s.fullName}</span>
@@ -339,15 +376,18 @@ function WatermarkLookup() {
             </li>
           ))}
         </ul>
+        </div>
       ))}
     </div>
   );
 }
 
-function Suspicious() {
+function Suspicious({ onExport }: { onExport: OnExport }) {
   const { t } = useTranslation();
   const reasons = useReasonText();
   const q = useQuery({ queryKey: ['devices', 'suspicious'], queryFn: async () => (await api.get('/admin/devices/suspicious')).data as any[] });
+  const sel = useSelection(useMemo(() => (q.data ?? []).map((r) => r.studentId as string), [q.data]), 'suspicious');
+  const exportPdf = () => onExport({ section: 'suspicious', studentIds: sel.selected, requestIds: [], attempts: [], itemCount: sel.selected.length });
   if (q.isLoading) return <Skeleton className="h-40" />;
   if (!q.data?.length) return <EmptyState icon={<ShieldAlert className="w-8 h-8" />} title={t('devicesAdmin.noSuspicious')} description={t('devicesAdmin.noSuspiciousDesc')} />;
   return (
@@ -356,9 +396,13 @@ function Suspicious() {
         <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning-500" />
         {t('devicesAdmin.suspiciousHint')}
       </p>
+      <SelectionBar shown={q.data.length} sel={sel} students={sel.selected.length} onExport={exportPdf} />
       <ul className="space-y-2">
         {q.data.map((r) => (
-          <li key={r.studentId} className="rounded-2xl border border-theme-border bg-theme-card/50 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <li key={r.studentId} className={`rounded-2xl border bg-theme-card/50 p-4 flex flex-col sm:flex-row sm:items-center gap-3 ${sel.isSelected(r.studentId) ? 'border-accent-500/60' : 'border-theme-border'}`}>
+            <span className="self-start pt-1">
+              <SelectBox checked={sel.isSelected(r.studentId)} onChange={() => sel.toggle(r.studentId)} label={t('devicesAdmin.report.selectItem', { name: r.student?.fullName ?? '' })} />
+            </span>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-theme-text">{r.student?.fullName ?? '—'}</span>
@@ -386,7 +430,7 @@ function Suspicious() {
   );
 }
 
-function Activity() {
+function Activity({ onExport }: { onExport: OnExport }) {
   const { t, i18n } = useTranslation();
   const reasons = useReasonText();
   const [filter, setFilter] = useState('all');
@@ -405,7 +449,22 @@ function Activity() {
       return loaded < last.total ? loaded : undefined;
     },
   });
-  const rows = q.data?.pages.flatMap((p) => p.items) ?? [];
+  const rows = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  const sel = useSelection(useMemo(() => rows.map((a) => a.id as string), [rows]), `${filter}|${query}`);
+  const pickedRows = rows.filter((a) => sel.isSelected(a.id));
+  const pickedStudents = [...new Set(pickedRows.map((a) => a.student.id as string))];
+  const exportPdf = () => {
+    const en = i18n.getFixedT('en');
+    const label = filter === 'all' ? '' : filter === 'problems' ? en('devicesAdmin.filter.problems') : en(`devicesAdmin.outcome.${filter}`);
+    onExport({
+      section: 'activity',
+      filter: [label && `Result: ${label}`, query && `Search: “${query}”`].filter(Boolean).join(' · ') || undefined,
+      studentIds: pickedStudents,
+      requestIds: [],
+      attempts: pickedRows,
+      itemCount: pickedRows.length,
+    });
+  };
   const filters = [
     ['all', t('devicesAdmin.filter.all')],
     ['problems', t('devicesAdmin.filter.problems')],
@@ -454,10 +513,15 @@ function Activity() {
       ) : rows.length === 0 ? (
         <EmptyState icon={<Inbox className="w-8 h-8" />} title={t('devicesAdmin.noActivity')} />
       ) : (
+        <>
+        <SelectionBar shown={rows.length} sel={sel} students={pickedStudents.length} onExport={exportPdf} />
         <div className="overflow-x-auto rounded-2xl border border-theme-border">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-theme-card/60 text-theme-muted text-xs border-b border-theme-border">
+                <th className="p-3 w-8">
+                  <SelectBox checked={sel.allSelected} onChange={sel.toggleAll} label={t('devicesAdmin.report.selectAll', { count: rows.length })} />
+                </th>
                 <th className="p-3 text-start font-semibold">{t('devicesAdmin.col.when')}</th>
                 <th className="p-3 text-start font-semibold">{t('devicesAdmin.col.student')}</th>
                 <th className="p-3 text-start font-semibold">{t('devicesAdmin.col.result')}</th>
@@ -467,7 +531,10 @@ function Activity() {
             </thead>
             <tbody className="divide-y divide-theme-border/60">
               {rows.map((a) => (
-                <tr key={a.id} className="hover:bg-theme-card/40 align-top">
+                <tr key={a.id} className={`align-top ${sel.isSelected(a.id) ? 'bg-accent-500/5' : 'hover:bg-theme-card/40'}`}>
+                  <td className="p-3">
+                    <SelectBox checked={sel.isSelected(a.id)} onChange={() => sel.toggle(a.id)} label={t('devicesAdmin.report.selectItem', { name: a.student.fullName })} />
+                  </td>
                   <td className="p-3 text-xs text-theme-muted whitespace-nowrap">{when(a.createdAt, i18n.language)}</td>
                   <td className="p-3">
                     <Link to={`/admin/student-360/${a.student.id}`} className="text-theme-text hover:underline">
@@ -492,6 +559,7 @@ function Activity() {
             </tbody>
           </table>
         </div>
+        </>
       )}
       {q.hasNextPage && (
         <div className="text-center">
