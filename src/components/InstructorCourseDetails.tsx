@@ -1,476 +1,759 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useMemo, useState, useCallback, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
 import { Link } from '../lib/router';
-import { Users, PlayCircle, BarChart2, Layout, User, Settings, GraduationCap, Clock, TrendingUp, Trophy, File, Download, Folder, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useAuth } from '../lib/authContext';
+import {
+  Users, PlayCircle, BarChart2, Layout, Settings, Clock, TrendingUp, Trophy, File, FileText,
+  Download, Folder, FolderOpen, ChevronLeft, ChevronRight, ChevronDown, Search, Lock, EyeOff,
+  ArrowLeft, BookOpen, Eye, AlertCircle,
+} from 'lucide-react';
 import { Badge, Skeleton, EmptyState, Spinner } from './ui';
 
+type Tab = 'OVERVIEW' | 'CONTENT' | 'STUDENTS' | 'FILES';
+type FileRow = { id: string; title: string; type: string; createdAt: string };
+type Chapter = { id: string; title: string; isPublished: boolean; attachments: FileRow[] };
+type Course = {
+  id: string; title: string; description?: string | null; thumbnailUrl?: string | null; status: string;
+  type: string; isFree: boolean; attachments: FileRow[]; chapters: Chapter[];
+  counts: { chapters: number; lectures: number };
+};
+type Lecture = {
+  id: string; title: string; chapterId: string | null; isPublished: boolean; requiresOwnCode: boolean;
+  durationDays: number; durationHours: number; durationMinutes: number;
+  attachments: FileRow[]; _count: { studentAccess: number; sessions: number }; startedCount: number;
+};
+
+const NO_CHAPTER = '__none';
+
+/** Opens a file in a new tab (or downloads it) through the signed link the API gives staff. */
+export async function openStaffFile(id: string, download: boolean) {
+  // Open the tab first so pop-up blockers allow it, then point it at the signed link.
+  const win = window.open('', '_blank');
+  try {
+    const { data } = await api.get(`/attachments/${id}/view`, { params: download ? { download: 'true' } : {} });
+    if (!data?.url) throw new Error('no url');
+    if (win) win.location.href = data.url; else window.location.href = data.url;
+    return true;
+  } catch {
+    win?.close();
+    return false;
+  }
+}
+
 export function InstructorCourseDetails({ courseId }: { courseId: string }) {
-  const [course, setCourse] = useState<any>(null);
+  const { t } = useTranslation();
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'ADMIN';
+  const tabKey = `instructor-course-tab:${courseId}`;
+
+  const [course, setCourse] = useState<Course | null>(null);
   const [analytics, setAnalytics] = useState<any>(null);
-  const [students, setStudents] = useState<any[]>([]);
-  const [lectures, setLectures] = useState<any[]>([]);
-  const [tab, setTab] = useState<'OVERVIEW' | 'STUDENTS' | 'LECTURES' | 'FILES'>('OVERVIEW');
-  const [loading, setLoading] = useState(true);
-
-  // Students pagination state
-  const [studentsPage, setStudentsPage] = useState(1);
-  const [studentsLimit, setStudentsLimit] = useState(20);
+  const [lectures, setLectures] = useState<Lecture[]>([]);
   const [studentsTotal, setStudentsTotal] = useState(0);
-  const [studentsLoading, setStudentsLoading] = useState(false);
-  const isInitialMount = useRef(true);
+  const [tab, setTabState] = useState<Tab>(() => (sessionStorage.getItem(tabKey) as Tab) || 'OVERVIEW');
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState<'none' | 'notFound' | 'error'>('none');
+  const [reload, setReload] = useState(0);
 
-  const loadStudents = useCallback(async (page: number, limit: number) => {
-    setStudentsLoading(true);
-    try {
-      const res = await api.get(`/instructor/courses/${courseId}/students`, {
-        params: { page, limit }
-      });
-      setStudents(res.data.data || []);
-      setStudentsTotal(res.data.total || 0);
-    } catch (err) {
-      console.error('Failed to load students:', err);
-    } finally {
-      setStudentsLoading(false);
-    }
-  }, [courseId]);
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    sessionStorage.setItem(tabKey, next);
+  };
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       setLoading(true);
+      setFailed('none');
       try {
-        const [courseRes, statsRes, studentsRes, lecturesRes] = await Promise.all([
+        const [courseRes, statsRes, lecturesRes] = await Promise.all([
           api.get(`/instructor/courses/${courseId}`),
           api.get(`/instructor/courses/${courseId}/analytics`),
-          api.get(`/instructor/courses/${courseId}/students`, { params: { page: 1, limit: studentsLimit } }),
-          api.get(`/instructor/courses/${courseId}/lectures`)
+          api.get(`/instructor/courses/${courseId}/lectures`),
         ]);
+        if (cancelled) return;
+        if (!courseRes.data) setFailed('notFound');
         setCourse(courseRes.data);
         setAnalytics(statsRes.data);
-        setStudents(studentsRes.data.data || []);
-        setStudentsTotal(studentsRes.data.total || 0);
-        setLectures(lecturesRes.data);
-      } catch (err) {
-        console.error(err);
+        setLectures(lecturesRes.data || []);
+        setStudentsTotal(statsRes.data?.enrolledStudents ?? 0);
+      } catch (err: any) {
+        if (cancelled) return;
+        setFailed(err?.response?.status === 403 || err?.response?.status === 404 ? 'notFound' : 'error');
       }
-      setLoading(false);
+      if (!cancelled) setLoading(false);
     })();
-  }, [courseId]);
+    return () => { cancelled = true; };
+  }, [courseId, reload]);
 
-  // When page or limit changes after initial mount, refetch students only
-  useEffect(() => {
-    if (isInitialMount.current) {
-      isInitialMount.current = false;
-      return;
-    }
-    loadStudents(studentsPage, studentsLimit);
-  }, [studentsPage, studentsLimit, loadStudents]);
+  const fileCount = useMemo(() => {
+    if (!course) return 0;
+    return course.attachments.length
+      + course.chapters.reduce((n, c) => n + c.attachments.length, 0)
+      + lectures.reduce((n, l) => n + l.attachments.length, 0);
+  }, [course, lectures]);
 
   if (loading) {
-    return <div className="p-8"><Skeleton className="h-64 w-full" /></div>;
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-36 w-full" />
+        <Skeleton className="h-10 w-80" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
   }
-  if (!course) {
-    return <div className="p-8 text-center text-error-400">Course not found or access denied.</div>;
+  if (failed !== 'none' || !course) {
+    return (
+      <div className="space-y-4">
+        <BackLink to="/instructor/courses" label={t('instructor.course.back')} />
+        <div className="glass rounded-2xl p-10 text-center">
+          <AlertCircle className="w-8 h-8 mx-auto mb-3 text-error-400" />
+          <p className="text-theme-text font-semibold">{failed === 'error' ? t('instructor.course.loadFailed') : t('instructor.course.notFound')}</p>
+          {failed === 'error' && (
+            <button onClick={() => setReload((n) => n + 1)} className="btn-secondary mt-4">{t('instructor.course.retry')}</button>
+          )}
+        </div>
+      </div>
+    );
   }
 
-  const totalPages = Math.max(1, Math.ceil(studentsTotal / studentsLimit));
-  const startItem = studentsTotal === 0 ? 0 : (studentsPage - 1) * studentsLimit + 1;
-  const endItem = Math.min(studentsPage * studentsLimit, studentsTotal);
-
-  const getPageNumbers = () => {
-    const pages: (number | string)[] = [];
-    if (totalPages <= 7) {
-      for (let i = 1; i <= totalPages; i++) pages.push(i);
-    } else {
-      if (studentsPage <= 4) {
-        for (let i = 1; i <= 5; i++) pages.push(i);
-        pages.push('...');
-        pages.push(totalPages);
-      } else if (studentsPage >= totalPages - 3) {
-        pages.push(1);
-        pages.push('...');
-        for (let i = totalPages - 4; i <= totalPages; i++) pages.push(i);
-      } else {
-        pages.push(1);
-        pages.push('...');
-        pages.push(studentsPage - 1);
-        pages.push(studentsPage);
-        pages.push(studentsPage + 1);
-        pages.push('...');
-        pages.push(totalPages);
-      }
-    }
-    return pages;
-  };
+  const tabs: { id: Tab; label: string; icon: ReactNode; count?: number }[] = [
+    { id: 'OVERVIEW', label: t('instructor.course.tabs.overview'), icon: <BarChart2 className="w-4 h-4" /> },
+    { id: 'CONTENT', label: t('instructor.course.tabs.content'), icon: <BookOpen className="w-4 h-4" />, count: course.counts.lectures },
+    { id: 'STUDENTS', label: t('instructor.course.tabs.students'), icon: <Users className="w-4 h-4" />, count: studentsTotal },
+    { id: 'FILES', label: t('instructor.course.tabs.files'), icon: <Folder className="w-4 h-4" />, count: fileCount },
+  ];
 
   return (
     <div className="space-y-6 animate-fade-up">
-      <div className="flex items-start gap-6 bg-white/[0.02] p-6 rounded-2xl border border-white/[0.05]">
-        {course.thumbnailUrl && <img src={course.thumbnailUrl} alt={course.title} className="w-32 h-32 rounded-xl object-cover" />}
-        <div className="flex-1">
-          <Badge className="mb-2" variant={course.status === 'PUBLISHED' ? 'success' : 'warning'}>{course.status}</Badge>
-          <h1 className="text-3xl font-bold font-display">{course.title}</h1>
-          <p className="text-theme-muted mt-2">{course.description}</p>
+      <BackLink to="/instructor/courses" label={t('instructor.course.back')} />
+
+      {/* Header */}
+      <div className="glass rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row gap-5">
+        <div className="w-full sm:w-28 h-40 sm:h-28 rounded-xl overflow-hidden shrink-0 bg-gradient-to-br from-accent-500/30 to-secondary-500/30 flex items-center justify-center">
+          {course.thumbnailUrl
+            ? <img src={course.thumbnailUrl} alt="" className="w-full h-full object-cover" />
+            : <BookOpen className="w-10 h-10 text-theme-muted" />}
         </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <Badge variant={course.status === 'PUBLISHED' ? 'success' : 'warning'}>
+              {t(`instructor.status.${course.status}`, course.status)}
+            </Badge>
+            {course.isFree && <Badge variant="info">{t('instructor.course.free')}</Badge>}
+            {course.type === 'MATERIALS_ONLY' && <Badge variant="gold">{t('instructor.course.materialsOnly')}</Badge>}
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold font-display text-theme-text break-words">{course.title}</h1>
+          {course.description && <p className="text-theme-muted mt-1.5 text-sm line-clamp-2">{course.description}</p>}
+          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-sm text-theme-muted">
+            <span className="inline-flex items-center gap-1.5"><Layout className="w-4 h-4" />{t('instructor.course.meta.chapters', { count: course.counts.chapters })}</span>
+            <span className="inline-flex items-center gap-1.5"><PlayCircle className="w-4 h-4" />{t('instructor.course.meta.lectures', { count: course.counts.lectures })}</span>
+            <span className="inline-flex items-center gap-1.5"><File className="w-4 h-4" />{t('instructor.course.meta.files', { count: fileCount })}</span>
+            <span className="inline-flex items-center gap-1.5"><Users className="w-4 h-4" />{t('instructor.course.meta.students', { count: studentsTotal })}</span>
+          </div>
+        </div>
+        {isAdmin && (
+          <div className="sm:self-start">
+            <Link to={`/instructor/course/${courseId}`} className="btn-secondary inline-flex items-center gap-2">
+              <Settings className="w-4 h-4" /> {t('instructor.course.builder')}
+            </Link>
+          </div>
+        )}
       </div>
 
-      <div className="flex gap-4 border-b border-white/[0.05] pb-2 overflow-x-auto">
-        <button onClick={() => setTab('OVERVIEW')} className={`whitespace-nowrap px-4 py-2 rounded-t-lg font-bold transition-colors ${tab === 'OVERVIEW' ? 'bg-white/[0.05] text-accent-400' : 'text-theme-muted hover:text-theme-text'}`}>Overview & Analytics</button>
-        <button onClick={() => setTab('STUDENTS')} className={`whitespace-nowrap px-4 py-2 rounded-t-lg font-bold transition-colors flex items-center gap-2 ${tab === 'STUDENTS' ? 'bg-white/[0.05] text-accent-400' : 'text-theme-muted hover:text-theme-text'}`}>
-          Students List
-          {studentsTotal > 0 && (
-            <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${tab === 'STUDENTS' ? 'bg-accent-500/20 text-accent-400' : 'bg-white/10 text-theme-muted'}`}>
-              {studentsTotal}
-            </span>
+      {/* Tabs */}
+      <div role="tablist" className="flex gap-1 p-1 rounded-xl bg-theme-card border border-theme-border overflow-x-auto">
+        {tabs.map((x) => (
+          <button
+            key={x.id}
+            role="tab"
+            aria-selected={tab === x.id}
+            onClick={() => setTab(x.id)}
+            className={`flex-1 min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
+              tab === x.id ? 'bg-accent-500 text-white shadow-sm' : 'text-theme-muted hover:text-theme-text hover:bg-white/5'
+            }`}
+          >
+            {x.icon}
+            {x.label}
+            {x.count !== undefined && x.count > 0 && (
+              <span className={`text-xs px-1.5 py-0.5 rounded-full ${tab === x.id ? 'bg-white/20' : 'bg-theme-secondary'}`}>{x.count}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'OVERVIEW' && analytics && <OverviewTab courseId={courseId} analytics={analytics} lectures={lectures} />}
+      {tab === 'CONTENT' && <ContentTab courseId={courseId} course={course} lectures={lectures} />}
+      {tab === 'STUDENTS' && <StudentsTab courseId={courseId} />}
+      {tab === 'FILES' && <FilesTab course={course} lectures={lectures} />}
+    </div>
+  );
+}
+
+function BackLink({ to, label }: { to: string; label: string }) {
+  return (
+    <Link to={to} className="inline-flex items-center gap-1.5 text-sm text-theme-muted hover:text-theme-text transition-colors">
+      <ArrowLeft className="w-4 h-4 rtl:rotate-180" /> {label}
+    </Link>
+  );
+}
+
+function Card({ title, icon, hint, children, className = '' }: { title: string; icon?: ReactNode; hint?: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={`glass rounded-2xl p-5 ${className}`}>
+      <div className="mb-4">
+        <h3 className="font-bold text-theme-text flex items-center gap-2">{icon}{title}</h3>
+        {hint && <p className="text-xs text-theme-muted mt-0.5">{hint}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Stat({ icon, value, label, hint, children }: { icon: ReactNode; value: ReactNode; label: string; hint?: string; children?: ReactNode }) {
+  return (
+    <div className="glass rounded-2xl p-4 flex flex-col">
+      <div className="flex items-center gap-2 text-theme-muted text-sm">{icon}{label}</div>
+      <p className="text-3xl font-bold text-theme-text mt-2">{value}</p>
+      {hint && <p className="text-xs text-theme-muted mt-1">{hint}</p>}
+      {children}
+    </div>
+  );
+}
+
+/* ---------------------------------- Overview ---------------------------------- */
+
+function OverviewTab({ courseId, analytics, lectures }: { courseId: string; analytics: any; lectures: Lecture[] }) {
+  const { t, i18n } = useTranslation();
+  const videos = lectures.reduce((n, l) => n + l._count.sessions, 0);
+  const total = analytics.enrolledStudents || 0;
+  const dist = analytics.progressDistribution || {};
+  const rows = [
+    { label: t('instructor.course.overview.p100'), count: dist['100'] || 0, color: 'bg-emerald-400' },
+    { label: t('instructor.course.overview.p51'), count: dist['51-99'] || 0, color: 'bg-accent-400' },
+    { label: t('instructor.course.overview.p1'), count: dist['1-50'] || 0, color: 'bg-secondary-400' },
+    { label: t('instructor.course.overview.p0'), count: dist['0'] || 0, color: 'bg-theme-border' },
+  ];
+  const timeline: { date: string; count: number }[] = analytics.enrollmentsTimeline || [];
+  const maxDay = Math.max(1, ...timeline.map((x) => x.count));
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Stat icon={<Users className="w-4 h-4 text-secondary-400" />} value={total} label={t('instructor.course.overview.students')}>
+          <div className="flex gap-3 text-xs text-theme-muted mt-2 pt-2 border-t border-theme-border">
+            <span>{t('instructor.course.overview.fullCourse')}: <b className="text-theme-text">{analytics.fullCourseEnrolled}</b></span>
+            <span>{t('instructor.course.overview.lecturesOnly')}: <b className="text-theme-text">{analytics.lectureOnlyEnrolled}</b></span>
+          </div>
+        </Stat>
+        <Stat icon={<PlayCircle className="w-4 h-4 text-accent-400" />} value={analytics.studentsStarted} label={t('instructor.course.overview.started')} hint={t('instructor.course.overview.startedHint')} />
+        <Stat icon={<Layout className="w-4 h-4 text-gold-400" />} value={analytics.totalLectures} label={t('instructor.course.overview.lectures')} hint={t('instructor.course.overview.videos', { count: videos })} />
+        <Stat icon={<TrendingUp className="w-4 h-4 text-emerald-400" />} value={`${(analytics.courseCompletionEstimate ?? 0).toFixed(0)}%`} label={t('instructor.course.overview.engagement')} hint={t('instructor.course.overview.engagementHint')} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card title={t('instructor.course.overview.progress')} hint={t('instructor.course.overview.progressHint')} icon={<Trophy className="w-4 h-4 text-accent-400" />}>
+          <div className="space-y-4">
+            {rows.map((r) => (
+              <div key={r.label}>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-theme-muted">{r.label}</span>
+                  <span className="font-semibold text-theme-text">{t('instructor.course.overview.studentsCount', { count: r.count })}</span>
+                </div>
+                <div className="h-2 bg-theme-secondary rounded-full overflow-hidden">
+                  <div className={`h-full ${r.color} rounded-full`} style={{ width: `${total > 0 ? (r.count / total) * 100 : 0}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card title={t('instructor.course.overview.enrollments')} icon={<TrendingUp className="w-4 h-4 text-emerald-400" />}>
+          <div className="flex items-end gap-2 h-40">
+            {timeline.map((d) => (
+              <div key={d.date} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group">
+                <span className="text-xs font-semibold text-theme-text">{d.count || ''}</span>
+                <div className="w-full bg-theme-secondary rounded-md overflow-hidden flex-1 flex items-end">
+                  <div className="w-full bg-accent-500/80 group-hover:bg-accent-400 transition-colors rounded-md" style={{ height: `${(d.count / maxDay) * 100}%` }} />
+                </div>
+                <span className="text-[11px] text-theme-muted">{new Date(d.date).toLocaleDateString(i18n.language, { weekday: 'short' })}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card title={t('instructor.course.overview.topLectures')} icon={<PlayCircle className="w-4 h-4 text-secondary-400" />}>
+          {!analytics.topLectures?.length || analytics.topLectures.every((l: any) => !l.watches) ? (
+            <p className="text-sm text-theme-muted">{t('instructor.course.overview.noLectureData')}</p>
+          ) : (
+            <ol className="space-y-2">
+              {analytics.topLectures.map((l: any, i: number) => (
+                <li key={l.id}>
+                  <Link to={`/instructor/courses/${courseId}/lectures/${l.id}`} className="flex items-center gap-3 p-2.5 rounded-xl border border-theme-border hover:border-accent-500/40 transition-colors">
+                    <span className="w-6 h-6 rounded-full bg-theme-secondary flex items-center justify-center text-xs font-bold shrink-0">{i + 1}</span>
+                    <span className="flex-1 min-w-0 truncate font-medium text-theme-text">{l.title}</span>
+                    <span className="text-xs text-theme-muted shrink-0">{t('instructor.course.overview.opens', { count: l.watches })}</span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
           )}
+        </Card>
+
+        <Card title={t('instructor.course.overview.activity')} icon={<Clock className="w-4 h-4 text-theme-muted" />}>
+          {!analytics.recentActivity?.length ? (
+            <p className="text-sm text-theme-muted">{t('instructor.course.overview.noActivity')}</p>
+          ) : (
+            <ul className="space-y-3">
+              {analytics.recentActivity.map((a: any, i: number) => (
+                <li key={i} className="flex gap-3 items-start">
+                  <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${a.type === 'ENROLLMENT' ? 'bg-secondary-400' : 'bg-accent-400'}`} />
+                  <div className="min-w-0">
+                    <p className="text-sm text-theme-text">
+                      <b>{a.studentName}</b>{' '}
+                      {a.type === 'ENROLLMENT' ? t('instructor.course.overview.enrolled') : t('instructor.course.overview.openedLecture', { title: a.lectureTitle })}
+                    </p>
+                    <p className="text-xs text-theme-muted">{new Date(a.date).toLocaleString(i18n.language)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------- Content ---------------------------------- */
+
+function groupByChapter(course: Course, lectures: Lecture[]) {
+  const groups = course.chapters.map((c, i) => ({
+    id: c.id, n: i + 1, title: c.title, isPublished: c.isPublished, files: c.attachments,
+    lectures: lectures.filter((l) => l.chapterId === c.id),
+  }));
+  const known = new Set(course.chapters.map((c) => c.id));
+  const loose = lectures.filter((l) => !l.chapterId || !known.has(l.chapterId));
+  if (loose.length) groups.push({ id: NO_CHAPTER, n: 0, title: '', isPublished: true, files: [], lectures: loose });
+  return groups;
+}
+
+function ContentTab({ courseId, course, lectures }: { courseId: string; course: Course; lectures: Lecture[] }) {
+  const { t } = useTranslation();
+  const [q, setQ] = useState('');
+  const groups = useMemo(() => groupByChapter(course, lectures), [course, lectures]);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const needle = q.trim().toLowerCase();
+  const shown = groups
+    .map((g) => ({ ...g, lectures: needle ? g.lectures.filter((l) => l.title.toLowerCase().includes(needle)) : g.lectures }))
+    .filter((g) => !needle || g.lectures.length > 0);
+
+  const toggle = (id: string) => setClosed((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const allOpen = closed.size === 0;
+
+  if (!groups.length) {
+    return <EmptyState icon={<PlayCircle className="w-8 h-8" />} title={t('instructor.course.content.empty')} description="" />;
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-3 items-center">
+        <SearchBox value={q} onChange={setQ} placeholder={t('instructor.course.content.search')} />
+        <button
+          onClick={() => setClosed(allOpen ? new Set(groups.map((g) => g.id)) : new Set())}
+          className="text-sm text-theme-muted hover:text-theme-text"
+        >
+          {allOpen ? t('instructor.course.content.collapseAll') : t('instructor.course.content.expandAll')}
         </button>
-        <button onClick={() => setTab('LECTURES')} className={`whitespace-nowrap px-4 py-2 rounded-t-lg font-bold transition-colors ${tab === 'LECTURES' ? 'bg-white/[0.05] text-accent-400' : 'text-theme-muted hover:text-theme-text'}`}>Lectures & Watchers</button>
-        <button onClick={() => setTab('FILES')} className={`whitespace-nowrap px-4 py-2 rounded-t-lg font-bold transition-colors ${tab === 'FILES' ? 'bg-white/[0.05] text-accent-400' : 'text-theme-muted hover:text-theme-text'}`}>Course Files</button>
       </div>
 
-      {tab === 'OVERVIEW' && analytics && (
-        <>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="glass p-5 rounded-xl text-center flex flex-col justify-center">
-            <Users className="w-6 h-6 mx-auto mb-2 text-secondary-400" />
-            <p className="text-3xl font-bold">{analytics.enrolledStudents}</p>
-            <p className="text-sm text-theme-muted font-bold mb-2">Total Enrolled</p>
-            <div className="grid grid-cols-2 gap-2 mt-auto pt-2 border-t border-white/5">
-              <div>
-                <p className="text-xs text-theme-muted">Full Course</p>
-                <p className="text-sm font-semibold">{analytics.fullCourseEnrolled}</p>
-              </div>
-              <div>
-                <p className="text-xs text-theme-muted">Lectures Only</p>
-                <p className="text-sm font-semibold">{analytics.lectureOnlyEnrolled}</p>
-              </div>
-            </div>
-          </div>
-          <div className="glass p-5 rounded-xl text-center">
-            <PlayCircle className="w-6 h-6 mx-auto mb-2 text-accent-400" />
-            <p className="text-3xl font-bold">{analytics.studentsStarted}</p>
-            <p className="text-sm text-theme-muted">Started Course</p>
-          </div>
-          <div className="glass p-5 rounded-xl text-center">
-            <Layout className="w-6 h-6 mx-auto mb-2 text-gold-400" />
-            <p className="text-3xl font-bold">{analytics.totalLectures}</p>
-            <p className="text-sm text-theme-muted">Total Lectures</p>
-          </div>
-          <div className="glass p-5 rounded-xl text-center">
-            <BarChart2 className="w-6 h-6 mx-auto mb-2 text-emerald-400" />
-            <p className="text-3xl font-bold">{analytics.courseCompletionEstimate.toFixed(1)}%</p>
-            <p className="text-sm text-theme-muted">Engagement Rate</p>
-          </div>
-        </div>
+      {shown.length === 0 && <p className="text-sm text-theme-muted py-6 text-center">{t('instructor.course.content.noMatch')}</p>}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
-          <div className="lg:col-span-2 space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="glass p-6 rounded-xl">
-                <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><Trophy className="w-5 h-5 text-accent-400" /> Progress Distribution</h3>
-                <div className="space-y-4">
-                  {[
-                    { label: 'Completed (100%)', count: analytics.progressDistribution?.['100'] || 0, color: 'bg-emerald-400' },
-                    { label: 'Almost There (51-99%)', count: analytics.progressDistribution?.['51-99'] || 0, color: 'bg-accent-400' },
-                    { label: 'Learning (1-50%)', count: analytics.progressDistribution?.['1-50'] || 0, color: 'bg-secondary-400' },
-                    { label: '0% Completed', count: analytics.progressDistribution?.['0'] || 0, color: 'bg-white/20' }
-                  ].map((p, i) => (
-                    <div key={i}>
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-theme-muted">{p.label}</span>
-                        <span className="font-bold">{p.count} students</span>
-                      </div>
-                      <div className="h-2 bg-white/5 rounded-full overflow-hidden">
-                        <div className={`h-full ${p.color}`} style={{ width: `${analytics.enrolledStudents > 0 ? (p.count / analytics.enrolledStudents) * 100 : 0}%` }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+      {shown.map((g) => {
+        const open = needle ? true : !closed.has(g.id);
+        return (
+          <section key={g.id} className="glass rounded-2xl overflow-hidden">
+            <button onClick={() => toggle(g.id)} className="w-full flex items-center gap-3 p-4 text-start hover:bg-white/[0.02] transition-colors">
+              <ChevronDown className={`w-4 h-4 text-theme-muted transition-transform ${open ? '' : '-rotate-90 rtl:rotate-90'}`} />
+              <div className="flex-1 min-w-0">
+                {g.id === NO_CHAPTER ? (
+                  <p className="font-bold text-theme-text">{t('instructor.course.content.noChapter')}</p>
+                ) : (
+                  <>
+                    <p className="text-xs text-theme-muted">{t('instructor.course.content.chapterN', { n: g.n })}</p>
+                    <p className="font-bold text-theme-text truncate">{g.title}</p>
+                  </>
+                )}
               </div>
-
-              <div className="glass p-6 rounded-xl flex flex-col">
-                <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><TrendingUp className="w-5 h-5 text-emerald-400" /> Enrollments (7 Days)</h3>
-                <div className="flex-1 flex items-end gap-2 justify-between mt-4">
-                  {analytics.enrollmentsTimeline?.map((t: any, i: number) => {
-                    const maxCount = Math.max(...analytics.enrollmentsTimeline.map((x: any) => x.count), 1);
-                    const height = `${(t.count / maxCount) * 100}%`;
-                    const dateObj = new Date(t.date);
-                    const dayName = dateObj.toLocaleDateString('en-US', { weekday: 'short' });
-                    return (
-                      <div key={i} className="flex flex-col items-center gap-2 flex-1 group">
-                        <div className="relative w-full h-32 bg-white/5 rounded-t-sm overflow-hidden">
-                          <div className="absolute bottom-0 w-full bg-accent-500/80 group-hover:bg-accent-400 transition-all rounded-t-sm" style={{ height }} />
-                        </div>
-                        <span className="text-xs text-theme-muted">{dayName}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="glass p-6 rounded-xl">
-              <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><PlayCircle className="w-5 h-5 text-secondary-400" /> Most Popular Lectures</h3>
-              <div className="space-y-3">
-                {analytics.topLectures?.length === 0 ? <p className="text-theme-muted text-sm">No lecture data yet.</p> : 
-                  analytics.topLectures?.map((l: any, i: number) => (
-                    <div key={l.id} className="flex items-center justify-between p-3 rounded-lg bg-white/[0.02] border border-white/[0.05]">
-                      <div className="flex items-center gap-3">
-                        <span className="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-xs font-bold">{i + 1}</span>
-                        <p className="font-semibold">{l.title}</p>
-                      </div>
-                      <Badge variant="default" className="text-xs">{l.watches} views</Badge>
-                    </div>
-                  ))
-                }
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-6">
-            <div className="glass p-6 rounded-xl">
-              <h3 className="text-lg font-bold mb-4">Quick Actions</h3>
-              <div className="grid grid-cols-1 gap-2">
-                <Link to={`/instructor/course/${courseId}`} className="flex items-center gap-3 p-3 rounded-lg hover:bg-white/5 transition-colors border border-transparent hover:border-white/10 group">
-                  <div className="w-10 h-10 rounded-lg bg-accent-500/20 text-accent-400 flex items-center justify-center group-hover:bg-accent-500 group-hover:text-theme-text transition-colors"><Settings className="w-5 h-5" /></div>
-                  <div className="text-left"><p className="font-bold text-sm">Course Builder</p><p className="text-xs text-theme-muted">Edit content & settings</p></div>
-                </Link>
-                <button onClick={() => setTab('STUDENTS')} className="flex items-center gap-3 p-3 rounded-lg hover:bg-white/5 transition-colors border border-transparent hover:border-white/10 group w-full text-left">
-                  <div className="w-10 h-10 rounded-lg bg-secondary-500/20 text-secondary-400 flex items-center justify-center group-hover:bg-secondary-500 group-hover:text-theme-text transition-colors"><Users className="w-5 h-5" /></div>
-                  <div className="text-left"><p className="font-bold text-sm">Manage Students</p><p className="text-xs text-theme-muted">View student list</p></div>
-                </button>
-                <Link to={`/instructor/grading`} className="flex items-center gap-3 p-3 rounded-lg hover:bg-white/5 transition-colors border border-transparent hover:border-white/10 group">
-                  <div className="w-10 h-10 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:bg-emerald-500 group-hover:text-theme-text transition-colors"><GraduationCap className="w-5 h-5" /></div>
-                  <div className="text-left"><p className="font-bold text-sm">Grading Queue</p><p className="text-xs text-theme-muted">Review assignments</p></div>
-                </Link>
-              </div>
-            </div>
-
-            <div className="glass p-6 rounded-xl">
-              <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><Clock className="w-5 h-5 text-theme-muted" /> Live Feed</h3>
-              <div className="space-y-4">
-                {analytics.recentActivity?.length === 0 ? <p className="text-theme-muted text-sm">No recent activity.</p> :
-                  analytics.recentActivity?.map((act: any, i: number) => (
-                    <div key={i} className="flex gap-3 items-start">
-                      <div className={`mt-1 w-2 h-2 rounded-full shadow-[0_0_8px_rgba(255,255,255,0.5)] ${act.type === 'ENROLLMENT' ? 'bg-secondary-400' : 'bg-accent-400'}`} />
-                      <div>
-                        <p className="text-sm">
-                          <span className="font-bold">{act.studentName}</span> {act.type === 'ENROLLMENT' ? 'enrolled in the course' : `started watching "${act.lectureTitle}"`}
-                        </p>
-                        <p className="text-xs text-theme-muted mt-0.5">{new Date(act.date).toLocaleString()}</p>
-                      </div>
-                    </div>
-                  ))
-                }
-              </div>
-            </div>
-          </div>
-        </div>
-        </>
-      )}
-
-      {tab === 'STUDENTS' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4 px-1">
-            <div className="flex items-center gap-3">
-              <h2 className="text-xl font-bold font-display">Enrolled Students</h2>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-accent-500/10 text-accent-400 border border-accent-500/20 font-semibold">
-                {studentsTotal} total
+              {!g.isPublished && <Badge variant="warning"><EyeOff className="w-3 h-3 me-1 inline" />{t('instructor.course.content.hidden')}</Badge>}
+              <span className="text-xs text-theme-muted shrink-0">
+                {t('instructor.course.meta.lectures', { count: g.lectures.length })}
+                {g.files.length > 0 && ` · ${t('instructor.course.content.files', { count: g.files.length })}`}
               </span>
-            </div>
+            </button>
 
-            <div className="flex items-center gap-2 text-sm text-theme-muted">
-              <span>Show</span>
-              <select
-                value={studentsLimit}
-                onChange={(e) => {
-                  const newLimit = Number(e.target.value);
-                  setStudentsLimit(newLimit);
-                  setStudentsPage(1);
-                }}
-                className="bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1 text-sm text-theme-text focus:outline-none focus:border-accent-500/50"
-              >
-                <option value={10} className="bg-neutral-900 text-white">10 per page</option>
-                <option value={20} className="bg-neutral-900 text-white">20 per page</option>
-                <option value={50} className="bg-neutral-900 text-white">50 per page</option>
-                <option value={100} className="bg-neutral-900 text-white">100 per page</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="glass rounded-xl overflow-hidden relative">
-            {studentsLoading && (
-              <div className="absolute inset-0 bg-neutral-950/40 backdrop-blur-[1px] flex items-center justify-center z-10 transition-opacity">
-                <Spinner className="w-6 h-6 text-accent-400" />
-              </div>
-            )}
-
-            {students.length === 0 ? (
-              <EmptyState icon={<User className="w-8 h-8" />} title="No students" description="No students have been assigned to this course yet." />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-white/[0.02]">
-                    <tr className="text-left text-theme-muted">
-                      <th className="p-4 w-12 text-center">#</th>
-                      <th className="p-4">Student</th>
-                      <th className="p-4">Email</th>
-                      <th className="p-4">Enrollment Date</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.02]">
-                    {students.map((s: any, idx: number) => (
-                      <tr key={s.id} className="hover:bg-white/[0.02] transition-colors">
-                        <td className="p-4 text-center text-xs text-theme-muted font-mono">
-                          {startItem + idx}
-                        </td>
-                        <td className="p-4 flex items-center gap-3">
-                          {s.profilePictureUrl ? (
-                            <img src={s.profilePictureUrl} className="w-8 h-8 rounded-full object-cover" />
-                          ) : (
-                            <div className="w-8 h-8 rounded-full bg-accent-500/20 flex items-center justify-center text-accent-400 font-bold text-xs">
-                              {s.fullName?.[0] || 'S'}
-                            </div>
-                          )}
-                          <span className="font-medium">{s.fullName}</span>
-                        </td>
-                        <td className="p-4 text-theme-muted">{s.email}</td>
-                        <td className="p-4 text-theme-muted">
-                          {s.enrollmentDate ? new Date(s.enrollmentDate).toLocaleDateString() : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {studentsTotal > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-4 p-4 border-t border-white/[0.05] bg-white/[0.01] text-xs text-theme-muted">
-                <div>
-                  Showing <span className="font-medium text-theme-text">{startItem}</span>–<span className="font-medium text-theme-text">{endItem}</span> of <span className="font-medium text-theme-text">{studentsTotal}</span> students
-                </div>
-
-                {totalPages > 1 && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => setStudentsPage((p) => Math.max(1, p - 1))}
-                      disabled={studentsPage <= 1 || studentsLoading}
-                      aria-label="Previous page"
-                      className="p-1.5 rounded-lg border border-white/5 bg-white/[0.02] hover:bg-white/[0.06] text-theme-muted hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-
-                    <div className="flex items-center gap-1">
-                      {getPageNumbers().map((num, i) =>
-                        typeof num === 'number' ? (
-                          <button
-                            key={i}
-                            onClick={() => setStudentsPage(num)}
-                            disabled={studentsLoading}
-                            className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-semibold transition ${
-                              studentsPage === num
-                                ? 'bg-accent-500 text-white shadow-sm'
-                                : 'border border-white/5 bg-white/[0.02] hover:bg-white/[0.06] text-theme-muted hover:text-white'
-                            }`}
-                          >
-                            {num}
-                          </button>
-                        ) : (
-                          <span key={i} className="px-1 text-theme-muted">
-                            {num}
-                          </span>
-                        )
-                      )}
+            {open && (
+              <div className="border-t border-theme-border">
+                {g.files.length > 0 && !needle && (
+                  <div className="p-4 bg-accent-500/[0.04] border-b border-theme-border">
+                    <p className="text-xs font-semibold text-accent-400 mb-2 flex items-center gap-1.5"><FolderOpen className="w-3.5 h-3.5" />{t('instructor.course.content.chapterFiles')}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {g.files.map((f) => <FileChip key={f.id} file={f} />)}
                     </div>
-
-                    <button
-                      onClick={() => setStudentsPage((p) => Math.min(totalPages, p + 1))}
-                      disabled={studentsPage >= totalPages || studentsLoading}
-                      aria-label="Next page"
-                      className="p-1.5 rounded-lg border border-white/5 bg-white/[0.02] hover:bg-white/[0.06] text-theme-muted hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
                   </div>
+                )}
+                {g.lectures.length === 0 ? (
+                  <p className="p-4 text-sm text-theme-muted">{t('instructor.course.content.noLectures')}</p>
+                ) : (
+                  <ul className="divide-y divide-theme-border">
+                    {g.lectures.map((l, i) => (
+                      <li key={l.id}>
+                        <Link to={`/instructor/courses/${courseId}/lectures/${l.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-white/[0.03] transition-colors group">
+                          <span className="w-7 h-7 rounded-lg bg-theme-secondary flex items-center justify-center text-xs font-bold text-theme-muted shrink-0">{i + 1}</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-theme-text truncate">{l.title}</span>
+                              {!l.isPublished && <Badge variant="warning"><EyeOff className="w-3 h-3 me-1 inline" />{t('instructor.course.content.hidden')}</Badge>}
+                              {l.requiresOwnCode && <Badge variant="gold"><Lock className="w-3 h-3 me-1 inline" />{t('instructor.course.content.locked')}</Badge>}
+                            </div>
+                            <p className="text-xs text-theme-muted mt-0.5">
+                              {t('instructor.course.overview.videos', { count: l._count.sessions })}
+                              {' · '}{t('instructor.course.content.files', { count: l.attachments.length })}
+                              {' · '}{t('instructor.course.content.startedOf', { started: l.startedCount, total: l._count.studentAccess })}
+                            </p>
+                          </div>
+                          <span className="hidden sm:inline-flex items-center gap-1 text-sm text-accent-400 opacity-70 group-hover:opacity-100">
+                            {t('instructor.course.content.details')}<ChevronRight className="w-4 h-4 rtl:rotate-180" />
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
             )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------------------------------- Students ---------------------------------- */
+
+function StudentsTab({ courseId }: { courseId: string }) {
+  const { t, i18n } = useTranslation();
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
+  const [q, setQ] = useState('');
+  const [search, setSearch] = useState('');
+  const [rows, setRows] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+
+  // Wait for the user to stop typing before searching.
+  useEffect(() => {
+    const id = setTimeout(() => { setSearch(q.trim()); setPage(1); }, 350);
+    return () => clearTimeout(id);
+  }, [q]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api.get(`/instructor/courses/${courseId}/students`, { params: { page, limit, ...(search ? { search } : {}) } });
+      setRows(res.data.data || []);
+      setTotal(res.data.total || 0);
+    } catch (err) {
+      console.error('Failed to load students:', err);
+    }
+    setLoading(false);
+  }, [courseId, page, limit, search]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const from = total === 0 ? 0 : (page - 1) * limit + 1;
+  const to = Math.min(page * limit, total);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SearchBox value={q} onChange={setQ} placeholder={t('instructor.course.students.search')} />
+        <select
+          value={limit}
+          onChange={(e) => { setLimit(Number(e.target.value)); setPage(1); }}
+          className="input py-1.5 w-auto text-sm"
+        >
+          {[10, 20, 50, 100].map((n) => <option key={n} value={n}>{t('instructor.course.students.perPage', { count: n })}</option>)}
+        </select>
+      </div>
+
+      <div className="glass rounded-2xl overflow-hidden relative">
+        {loading && (
+          <div className="absolute inset-0 bg-black/20 flex items-center justify-center z-10">
+            <Spinner className="w-6 h-6 text-accent-400" />
           </div>
-        </div>
-      )}
+        )}
 
-      {tab === 'LECTURES' && (
-        <div className="space-y-4">
-          {lectures.length === 0 ? <EmptyState icon={<PlayCircle className="w-8 h-8" />} title="No lectures" description="This course has no lectures yet." /> : 
-            lectures.map((l: any) => (
-              <div key={l.id} className="glass p-4 rounded-xl flex items-center justify-between hover:border-accent-500/30 transition-all group">
-                <div className="flex-1">
-                  <Badge variant="default" className="mb-1">{l.chapter?.title || 'Uncategorized'}</Badge>
-                  <h3 className="font-bold text-lg">{l.title}</h3>
-                  <p className="text-sm text-theme-muted">{(l.durationHours * 60) + l.durationMinutes} min • {l._count?.sessions || 0} videos</p>
-                </div>
-                <div className="flex items-center gap-4">
-                  <Link to={`/instructor/courses/${courseId}/lectures/${l.id}`} className="btn-primary">View Analytics & Watch</Link>
-                </div>
-              </div>
-            ))
-          }
-        </div>
-      )}
-      {tab === 'FILES' && (
-        <div className="space-y-8">
-          {course.attachments?.length > 0 && (
-            <div className="glass p-6 rounded-xl">
-              <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-accent-400"><Folder className="w-5 h-5" /> General Course Files</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {course.attachments.map((file: any) => (
-                  <div key={file.id} className="bg-white/[0.02] border border-white/[0.05] rounded-lg p-4 flex items-start gap-4 hover:border-white/20 transition-all group">
-                    <div className="w-10 h-10 rounded-lg bg-accent-500/20 text-accent-400 flex items-center justify-center shrink-0">
-                      <File className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-sm truncate">{file.title}</p>
-                      <Badge variant="default" className="text-[10px] mt-1">{file.type}</Badge>
-                    </div>
-                    <a href={file.fileUrl} target="_blank" rel="noreferrer" className="text-theme-muted hover:text-theme-text p-2 bg-white/5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Download className="w-4 h-4" />
-                    </a>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {lectures.filter(l => l.attachments?.length > 0).length === 0 && (!course.attachments || course.attachments.length === 0) ? (
-             <EmptyState icon={<File className="w-8 h-8" />} title="No files found" description="There are no files attached to this course or its lectures." />
-          ) : (
-            <div className="space-y-6">
-              {lectures.filter(l => l.attachments?.length > 0).map((l: any) => (
-                <div key={l.id} className="glass p-6 rounded-xl">
-                  <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><PlayCircle className="w-5 h-5 text-secondary-400" /> {l.title} <span className="text-theme-muted text-sm font-normal ml-2">({l.attachments.length} files)</span></h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {l.attachments.map((file: any) => (
-                      <div key={file.id} className="bg-white/[0.02] border border-white/[0.05] rounded-lg p-4 flex items-start gap-4 hover:border-secondary-400/30 transition-all group">
-                        <div className="w-10 h-10 rounded-lg bg-secondary-500/20 text-secondary-400 flex items-center justify-center shrink-0">
-                          <File className="w-5 h-5" />
+        {!loading && rows.length === 0 ? (
+          <EmptyState icon={<Users className="w-8 h-8" />} title={search ? t('instructor.course.students.noMatch') : t('instructor.course.students.empty')} description="" />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-theme-card text-theme-muted text-xs uppercase tracking-wide">
+                <tr className="text-start">
+                  <th className="p-3 w-10 text-center">#</th>
+                  <th className="p-3 text-start">{t('instructor.course.students.student')}</th>
+                  <th className="p-3 text-start">{t('instructor.course.students.access')}</th>
+                  <th className="p-3 text-start">{t('instructor.course.students.status')}</th>
+                  <th className="p-3 text-start">{t('instructor.course.students.lectures')}</th>
+                  <th className="p-3 text-start">{t('instructor.course.students.since')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-theme-border">
+                {rows.map((s, i) => (
+                  <tr key={s.id} className="hover:bg-white/[0.02]">
+                    <td className="p-3 text-center text-xs text-theme-muted font-mono">{from + i}</td>
+                    <td className="p-3">
+                      <div className="flex items-center gap-3 min-w-[200px]">
+                        {s.profilePictureUrl
+                          ? <img src={s.profilePictureUrl} alt="" className="w-8 h-8 rounded-full object-cover" />
+                          : <div className="w-8 h-8 rounded-full bg-accent-500/20 flex items-center justify-center text-accent-400 font-bold text-xs">{s.fullName?.[0] || '?'}</div>}
+                        <div className="min-w-0">
+                          <p className="font-medium text-theme-text truncate">{s.fullName}</p>
+                          <p className="text-xs text-theme-muted truncate" dir="ltr">{s.email}</p>
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-bold text-sm truncate">{file.title}</p>
-                          <Badge variant="default" className="text-[10px] mt-1">{file.type}</Badge>
-                        </div>
-                        <a href={file.fileUrl} target="_blank" rel="noreferrer" className="text-theme-muted hover:text-theme-text p-2 bg-white/5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity">
-                          <Download className="w-4 h-4" />
-                        </a>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
+                    </td>
+                    <td className="p-3">
+                      <Badge variant={s.accessType === 'FULL' ? 'accent' : 'default'}>
+                        {s.accessType === 'FULL' ? t('instructor.course.students.full') : t('instructor.course.students.lecturesOnly')}
+                      </Badge>
+                    </td>
+                    <td className="p-3">
+                      {s.active
+                        ? <Badge variant="success">{t('instructor.course.students.active')}</Badge>
+                        : <span title={t('instructor.course.students.endedHint')}><Badge variant="error">{t('instructor.course.students.ended')}</Badge></span>}
+                    </td>
+                    <td className="p-3 text-theme-muted whitespace-nowrap">
+                      {s.lecturesStarted ?? 0}
+                    </td>
+                    <td className="p-3 text-theme-muted whitespace-nowrap">
+                      {s.enrollmentDate ? new Date(s.enrollmentDate).toLocaleDateString(i18n.language) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {total > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 border-t border-theme-border text-xs text-theme-muted">
+            <span>{t('instructor.course.students.showing', { from, to, total })}</span>
+            <Pager page={page} pages={pages} onPage={setPage} disabled={loading} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Pager({ page, pages, onPage, disabled }: { page: number; pages: number; onPage: (p: number) => void; disabled?: boolean }) {
+  const { t } = useTranslation();
+  if (pages <= 1) return null;
+  const nums: (number | '…')[] = [];
+  if (pages <= 7) for (let i = 1; i <= pages; i++) nums.push(i);
+  else if (page <= 4) nums.push(1, 2, 3, 4, 5, '…', pages);
+  else if (page >= pages - 3) nums.push(1, '…', pages - 4, pages - 3, pages - 2, pages - 1, pages);
+  else nums.push(1, '…', page - 1, page, page + 1, '…', pages);
+  const btn = 'min-w-[32px] h-8 px-2 rounded-lg text-xs font-semibold transition disabled:opacity-30 disabled:cursor-not-allowed';
+  return (
+    <div className="flex items-center gap-1">
+      <button aria-label={t('instructor.course.students.prev')} onClick={() => onPage(Math.max(1, page - 1))} disabled={disabled || page <= 1} className={`${btn} border border-theme-border hover:bg-white/5`}>
+        <ChevronLeft className="w-4 h-4 mx-auto rtl:rotate-180" />
+      </button>
+      {nums.map((n, i) => n === '…'
+        ? <span key={`e${i}`} className="px-1">…</span>
+        : <button key={n} onClick={() => onPage(n)} disabled={disabled} className={`${btn} ${n === page ? 'bg-accent-500 text-white' : 'border border-theme-border hover:bg-white/5'}`}>{n}</button>)}
+      <button aria-label={t('instructor.course.students.next')} onClick={() => onPage(Math.min(pages, page + 1))} disabled={disabled || page >= pages} className={`${btn} border border-theme-border hover:bg-white/5`}>
+        <ChevronRight className="w-4 h-4 mx-auto rtl:rotate-180" />
+      </button>
+    </div>
+  );
+}
+
+/* ---------------------------------- Files ---------------------------------- */
+
+const TYPES = ['PDF', 'SHEET', 'HOMEWORK', 'ASSIGNMENT', 'REFERENCE', 'OTHER'];
+
+function FilesTab({ course, lectures }: { course: Course; lectures: Lecture[] }) {
+  const { t } = useTranslation();
+  const [q, setQ] = useState('');
+  const [type, setType] = useState<string>('ALL');
+  const groups = useMemo(() => groupByChapter(course, lectures), [course, lectures]);
+
+  const needle = q.trim().toLowerCase();
+  const keep = (f: FileRow) => (type === 'ALL' || f.type === type) && (!needle || f.title.toLowerCase().includes(needle));
+
+  const all = [
+    ...course.attachments,
+    ...course.chapters.flatMap((c) => c.attachments),
+    ...lectures.flatMap((l) => l.attachments),
+  ];
+  const presentTypes = TYPES.filter((x) => all.some((f) => f.type === x));
+  const counts = {
+    course: course.attachments.length,
+    chapter: course.chapters.reduce((n, c) => n + c.attachments.length, 0),
+    lecture: lectures.reduce((n, l) => n + l.attachments.length, 0),
+  };
+
+  if (all.length === 0) {
+    return <EmptyState icon={<File className="w-8 h-8" />} title={t('instructor.course.files.empty')} description="" />;
+  }
+
+  const courseFiles = course.attachments.filter(keep);
+  const chapterSections = groups
+    .map((g) => ({
+      ...g,
+      files: g.files.filter(keep),
+      lectures: g.lectures.map((l) => ({ ...l, attachments: l.attachments.filter(keep) })).filter((l) => l.attachments.length > 0),
+    }))
+    .filter((g) => g.files.length > 0 || g.lectures.length > 0);
+  const nothing = courseFiles.length === 0 && chapterSections.length === 0;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchBox value={q} onChange={setQ} placeholder={t('instructor.course.files.search')} />
+        {presentTypes.length > 1 && (
+          <div className="flex flex-wrap gap-1.5">
+            {['ALL', ...presentTypes].map((x) => (
+              <button
+                key={x}
+                onClick={() => setType(x)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${type === x ? 'bg-accent-500 text-white border-accent-500' : 'border-theme-border text-theme-muted hover:text-theme-text'}`}
+              >
+                {x === 'ALL' ? t('instructor.course.files.all') : t(`files.type.${x}`, x)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <p className="text-xs text-theme-muted">{t('instructor.course.files.summary', counts)}</p>
+
+      {nothing && <p className="text-sm text-theme-muted py-6 text-center">{t('instructor.course.files.noMatch')}</p>}
+
+      {courseFiles.length > 0 && (
+        <section className="glass rounded-2xl p-5">
+          <h3 className="font-bold text-theme-text flex items-center gap-2"><Folder className="w-4 h-4 text-accent-400" />{t('instructor.course.files.courseFiles')}</h3>
+          <p className="text-xs text-theme-muted mb-3">{t('instructor.course.files.courseFilesHint')}</p>
+          <FileList files={courseFiles} />
+        </section>
+      )}
+
+      {chapterSections.map((g) => (
+        <section key={g.id} className="glass rounded-2xl p-5 space-y-4">
+          <div>
+            {g.id === NO_CHAPTER ? (
+              <h3 className="font-bold text-theme-text">{t('instructor.course.content.noChapter')}</h3>
+            ) : (
+              <>
+                <p className="text-xs text-theme-muted">{t('instructor.course.content.chapterN', { n: g.n })}</p>
+                <h3 className="font-bold text-theme-text">{g.title}</h3>
+              </>
+            )}
+          </div>
+
+          {g.files.length > 0 && (
+            <div className="rounded-xl border border-accent-500/20 bg-accent-500/[0.04] p-3">
+              <p className="text-xs font-semibold text-accent-400 flex items-center gap-1.5"><FolderOpen className="w-3.5 h-3.5" />{t('instructor.course.files.chapterFiles')}</p>
+              <p className="text-[11px] text-theme-muted mb-2">{t('instructor.course.files.chapterFilesHint')}</p>
+              <FileList files={g.files} />
             </div>
           )}
-        </div>
-      )}
+
+          {g.lectures.map((l) => (
+            <div key={l.id}>
+              <p className="text-sm font-semibold text-theme-text flex items-center gap-1.5 mb-2"><PlayCircle className="w-4 h-4 text-secondary-400" />{l.title}</p>
+              <FileList files={l.attachments} />
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+export function FileList({ files }: { files: FileRow[] }) {
+  return (
+    <ul className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
+      {files.map((f) => <FileItem key={f.id} file={f} />)}
+    </ul>
+  );
+}
+
+function FileItem({ file }: { file: FileRow }) {
+  const { t, i18n } = useTranslation();
+  const [busy, setBusy] = useState<'' | 'open' | 'download'>('');
+  const [error, setError] = useState(false);
+  const go = async (download: boolean) => {
+    setBusy(download ? 'download' : 'open');
+    setError(false);
+    const ok = await openStaffFile(file.id, download);
+    setError(!ok);
+    setBusy('');
+  };
+  return (
+    <li className="flex items-center gap-3 p-3 rounded-xl border border-theme-border bg-theme-card">
+      <div className="w-9 h-9 rounded-lg bg-secondary-500/15 text-secondary-400 flex items-center justify-center shrink-0">
+        <FileText className="w-4 h-4" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium text-theme-text line-clamp-2 break-words" title={file.title}>{file.title}</p>
+        <p className="text-[11px] text-theme-muted">
+          {t(`files.type.${file.type}`, file.type)} · {new Date(file.createdAt).toLocaleDateString(i18n.language)}
+        </p>
+        {error && <p className="text-[11px] text-error-400">{t('instructor.course.files.openFailed')}</p>}
+      </div>
+      <button onClick={() => go(false)} disabled={!!busy} title={t('instructor.course.files.open')} aria-label={t('instructor.course.files.open')} className="p-2 rounded-lg hover:bg-white/5 text-theme-muted hover:text-theme-text disabled:opacity-50">
+        {busy === 'open' ? <Spinner className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+      </button>
+      <button onClick={() => go(true)} disabled={!!busy} title={t('instructor.course.files.download')} aria-label={t('instructor.course.files.download')} className="p-2 rounded-lg hover:bg-white/5 text-theme-muted hover:text-theme-text disabled:opacity-50">
+        {busy === 'download' ? <Spinner className="w-4 h-4" /> : <Download className="w-4 h-4" />}
+      </button>
+    </li>
+  );
+}
+
+function FileChip({ file }: { file: FileRow }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      onClick={async () => { setBusy(true); await openStaffFile(file.id, false); setBusy(false); }}
+      disabled={busy}
+      title={t('instructor.course.files.open')}
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-theme-border bg-theme-card text-xs text-theme-text hover:border-accent-500/40 max-w-[260px]"
+    >
+      {busy ? <Spinner className="w-3 h-3" /> : <FileText className="w-3.5 h-3.5 text-accent-400 shrink-0" />}
+      <span className="truncate">{file.title}</span>
+    </button>
+  );
+}
+
+export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <div className="relative flex-1 min-w-[200px] max-w-sm">
+      <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3 text-theme-muted pointer-events-none" />
+      <input
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="input w-full ps-9 py-2 text-sm"
+      />
     </div>
   );
 }
