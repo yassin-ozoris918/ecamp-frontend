@@ -106,7 +106,7 @@ export function InstructorCourseDetails({ courseId }: { courseId: string }) {
   if (failed !== 'none' || !course) {
     return (
       <div className="space-y-4">
-        <BackLink to="/instructor/courses" label={t('instructor.course.back')} />
+        <BackLink to={isAdmin ? '/admin/courses' : '/instructor/courses'} label={isAdmin ? t('instructor.allCourses') : t('instructor.course.back')} />
         <div className="glass rounded-2xl p-10 text-center">
           <AlertCircle className="w-8 h-8 mx-auto mb-3 text-error-400" />
           <p className="text-theme-text font-semibold">{failed === 'error' ? t('instructor.course.loadFailed') : t('instructor.course.notFound')}</p>
@@ -127,7 +127,7 @@ export function InstructorCourseDetails({ courseId }: { courseId: string }) {
 
   return (
     <div className="space-y-6 animate-fade-up">
-      <BackLink to="/instructor/courses" label={t('instructor.course.back')} />
+      <BackLink to={isAdmin ? '/admin/courses' : '/instructor/courses'} label={isAdmin ? t('instructor.allCourses') : t('instructor.course.back')} />
 
       {/* Header */}
       <div className="glass rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row gap-5">

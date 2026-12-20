@@ -27,6 +27,7 @@ import {
   Printer,
   Lock,
   Pencil,
+  Eye,
   UserPlus,
   UserCog,
   FileCheck2,
@@ -2086,6 +2087,10 @@ export function AdminCourses() {
                   <td className="p-4 text-theme-muted">{new Date(c.createdAt ?? '').toLocaleDateString()}</td>
                   <td className="p-4">
                     <div className="flex items-center justify-end gap-1.5">
+                      <Link to={`/instructor/courses/${c.id}`} className="btn-secondary !px-3 !py-1.5 text-xs">
+                        <Eye className="w-3.5 h-3.5" />
+                        {t('admin.courses.view')}
+                      </Link>
                       <Link to={`/instructor/course/${c.id}`} className="btn-secondary !px-3 !py-1.5 text-xs">
                         <Pencil className="w-3.5 h-3.5" />
                         {t('admin.courses.editContent')}
@@ -2093,8 +2098,7 @@ export function AdminCourses() {
                       <ActionsMenu
                         label={t('admin.courses.actions')}
                         items={[
-                          { label: t('admin.courses.analytics'), icon: <TrendingUp className="w-4 h-4" />, onClick: () => navigate(`/instructor/courses/${c.id}`) },
-                          { label: t('admin.courses.relock'), icon: <Lock className="w-4 h-4" />, onClick: () => handleRelock(c), disabled: busy, separated: true },
+                          { label: t('admin.courses.relock'), icon: <Lock className="w-4 h-4" />, onClick: () => handleRelock(c), disabled: busy },
                           { label: t('admin.courses.restoreAccess'), icon: <RotateCcw className="w-4 h-4" />, onClick: () => openRestoreModal(c), disabled: busy },
                           { label: t('admin.courses.delete'), icon: <Trash2 className="w-4 h-4" />, onClick: () => handleDelete(c.id), danger: true, disabled: busy, separated: true },
                         ]}
